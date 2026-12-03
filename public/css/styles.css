@@ -268,6 +268,11 @@ label {
   color: var(--text);
 }
 
+/* 링크를 아이콘 단추로 쓸 때(대시보드 이동 등) 밑줄 없이 단추처럼 보이게 */
+a.icon-btn {
+  text-decoration: none;
+}
+
 .link-nav {
   min-height: var(--control-h-sm);
   display: inline-flex;
