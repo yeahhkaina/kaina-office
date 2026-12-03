@@ -407,6 +407,7 @@ function renderLandingPage() {
       "div",
       { className: "action-row" },
       buildThemeSelector("테마 모드"),
+      el("a", { className: "btn", href: "/dashboard", text: "📊 대시보드" }),
       el("a", { className: "btn", href: "/help.html", text: "도움말·안내" }),
     ),
   );
@@ -2761,7 +2762,18 @@ function renderOwnerApp() {
       "div",
       { className: "pane-topbar" },
       el("span", { className: "pane-title", text: BRAND_NAME }),
-      buildChatSettingsButton(false, "설정 열기"),
+      el(
+        "div",
+        { className: "action-row" },
+        el("a", {
+          className: "icon-btn",
+          href: "/dashboard",
+          "aria-label": "대시보드 열기",
+          title: "예지 비서실 대시보드",
+          text: "📊",
+        }),
+        buildChatSettingsButton(false, "설정 열기"),
+      ),
     ),
     el(
       "div",
@@ -2876,6 +2888,16 @@ function renderOwnerApp() {
         ? el(
             "div",
             { className: "chat-header-right" },
+            el(
+              "a",
+              {
+                className: "btn btn-nowrap",
+                href: "/dashboard",
+                title: "예지 비서실 대시보드",
+              },
+              el("span", { "aria-hidden": "true", text: "📊" }),
+              el("span", { className: "btn-label", text: "대시보드" }),
+            ),
             // 데스크톱에서는 좌측 상단의 같은 설정 버튼이 있으므로 모바일에서만 둔다.
             buildChatSettingsButton(false, "채팅 설정", "mobile-only"),
             el(
