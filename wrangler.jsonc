@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kaina-office",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  "logpush": false,
+  "triggers": { "crons": ["17 * * * *"] },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "kaina-office-db",
+    "database_id": "12b849bf-9d3a-4424-9cfa-97bf5972fb8a",
+    "migrations_dir": "migrations"
+  }],
+  "vars": {
+    "PUBLIC_BASE_URL": "https://kaina-office.keyvia1007.workers.dev",
+    "IMAGE_UPLOADS": "on",
+    "KEY_EPOCH": "0",
+    "SIGNUP_OPEN": "invite",
+    "TURNSTILE_SITEKEY": "0x4AAAAAAGdvVfnAIFIctt7G"
+  }
+}
