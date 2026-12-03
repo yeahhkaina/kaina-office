@@ -44,7 +44,9 @@ export async function serveAsset(request: Request, env: Env, url: URL) {
   if (request.headers.has("authorization") || request.headers.has("x-mailbox-key") || url.searchParams.has("k"))
     return json({ error: "not_found" }, 404);
   const shell = ["/", "/app", "/app/"].includes(url.pathname) || /^\/(?:app|r)\/[\w-]+\/?$/.test(url.pathname);
-  const path = shell ? "/index.html" : url.pathname;
+  // The 예지 비서실 dashboard lives at /dashboard (assets keep their own folder under public/dashboard).
+  const dashboard = url.pathname === "/dashboard" || url.pathname === "/dashboard/";
+  const path = dashboard ? "/dashboard/index.html" : shell ? "/index.html" : url.pathname;
   const asset = await env.ASSETS!.fetch(new Request(url.origin + path, { method: request.method }));
   const headers = new Headers(asset.headers);
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
