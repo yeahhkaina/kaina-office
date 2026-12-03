@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+  <meta name="description" content="예지 비서실 · 일정, 블로그, 여행, AI 현황을 한 화면에서">
+  <title>예지 비서실 · kaina office</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <!-- 엄격 CSP(script-src 'self', 인라인 style/script 금지)에 맞춰 스타일·동작을 모두 별도 파일로 둡니다. -->
+  <link rel="stylesheet" href="/dashboard/dashboard.css?v=1">
+  <script src="/dashboard/dashboard.js?v=1" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#view">본문으로 이동</a>
+
+  <div class="wrap">
+    <header class="top">
+      <div class="top-head">
+        <a class="brand" href="/dashboard">
+          <span class="brand-avatar"><img src="/dashboard/cat.png" alt="" width="44" height="44"></span>
+          <span class="brand-text">
+            <span class="brand-title" id="brandTitle">예지 비서실</span>
+            <span class="brand-sub" id="headerSub">오늘의 브리핑을 불러오는 중…</span>
+          </span>
+        </a>
+        <div class="top-actions">
+          <div class="snap" id="snapshotBadge">
+            <span class="label-xs">SNAPSHOT</span>
+            <span class="snap-time" id="snapshotTime">--.-- --:--</span>
+          </div>
+          <a class="pill-link" href="/app" title="kaina office 우편함으로 돌아가기">📮 우편함</a>
+        </div>
+      </div>
+      <nav class="tabbar" id="tabbar" role="tablist" aria-label="비서실 탭"></nav>
+    </header>
+
+    <main class="view" id="view" tabindex="-1"></main>
+
+    <footer class="foot">
+      <p id="footNote">예지 비서실 · data.json 기준</p>
+    </footer>
+  </div>
+
+  <div class="backdrop" id="backdrop"></div>
+  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="grabber" id="grabber"></div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </section>
+</body>
+</html>
