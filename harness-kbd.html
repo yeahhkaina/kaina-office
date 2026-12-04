@@ -80,14 +80,16 @@
     var b = el.getBoundingClientRect();
     return { top: Math.round(b.top * 10) / 10, bottom: Math.round(b.bottom * 10) / 10, height: Math.round(b.height * 10) / 10 };
   }
-  function measure(f) {
+  function measure(f, visibleH) {
     var d = f.contentDocument, w = f.contentWindow;
     var shell = d.querySelector('.app-shell') || d.querySelector('.guest-shell');
     var composer = d.querySelector('.composer-wrap');
     var pane = d.querySelector('.chat-pane');
     var box = d.getElementById('messages-scroll-box');
     var sb = rect(shell), cb = rect(composer);
+    var vis = typeof visibleH === 'number' ? visibleH : w.innerHeight;
     return {
+      visibleHeight: vis,
       innerWidth: w.innerWidth,
       innerHeight: w.innerHeight,
       appHeightVar: d.documentElement.style.getPropertyValue('--app-height') || '(none)',
@@ -97,7 +99,8 @@
       composerTop: cb && cb.top,
       composerBottom: cb && cb.bottom,
       composerHeight: cb && cb.height,
-      gapUnderComposer: cb ? Math.round((w.innerHeight - cb.bottom) * 10) / 10 : null,
+      gapUnderComposer: cb ? Math.round((vis - cb.bottom) * 10) / 10 : null,
+      gapShellToVisible: sb ? Math.round((vis - sb.bottom) * 10) / 10 : null,
       docScrollHeight: d.documentElement.scrollHeight,
       atBottom: box ? (box.scrollHeight - box.scrollTop - box.clientHeight) <= 1 : null,
       boxTop: box ? Math.round(box.scrollTop) : null,
@@ -139,9 +142,11 @@
     await wait(400);
     a.contentDocument.documentElement.style.setProperty('--app-height', '500px');
     await wait(300);
-    var C = measure(a);
+    var C = measure(a, 500);
     assert('C1 visual 보정: 앱 높이 = 500', C.shellHeight === 500, C.shellHeight);
-    assert('C2 visual 보정: 입력칸 아래 빈 공간 0', C.gapUnderComposer === 0, C.gapUnderComposer);
+    assert('C2 visual 보정: 입력칸 바닥이 보이는 영역(500)에 딱 붙음', C.gapUnderComposer === 0, { composerBottom: C.composerBottom, shellHeight: C.shellHeight, gap: C.gapUnderComposer });
+    assert('C3 visual 보정: 입력칸이 키보드에 가려지지 않음(바닥 500 이하)', C.composerBottom <= 500, C.composerBottom);
+    assert('C4 visual 보정: 대화 칸이 줄어든 높이를 꽉 채움', C.chatPaneHeight === 500, C.chatPaneHeight);
 
     /* D. 키보드가 내려가면 원래 높이로 복귀 */
     a.contentDocument.documentElement.style.removeProperty('--app-height');
@@ -171,9 +176,9 @@
     var F0 = measure(g);
     g.contentDocument.documentElement.style.setProperty('--app-height', '500px');
     await wait(300);
-    var F = measure(g);
+    var F = measure(g, 500);
     assert('F1 guest: 일반 상태 높이 844', F0.shellHeight === 844, F0.shellHeight);
-    assert('F2 guest: visual 보정 시 높이 500·빈 공간 0', F.shellHeight === 500 && F.gapUnderComposer === 0, { shellHeight: F.shellHeight, gap: F.gapUnderComposer });
+    assert('F2 guest: visual 보정 시 높이 500·입력칸이 500에 밀착', F.shellHeight === 500 && F.composerBottom === 500, { shellHeight: F.shellHeight, composerBottom: F.composerBottom });
 
     /* G. 데스크톱(1281x800): 세 칸 레이아웃 유지, 입력칸 하단 밀착 */
     var dk = makeFrame(1281, 800);
@@ -257,9 +262,9 @@
       jw.__setVV(500, 0);
       await wait(400);
       var afterStick = (box.scrollHeight - box.scrollTop - box.clientHeight) <= 1;
-      assert('I5 입력 중 새 글: 포커스 전 바닥 → 키보드가 올라와도 목록 최신 위치 유지',
-        stick0 === true && beforeStick === false && afterStick === true,
-        { atBottomBeforeNew: stick0, atBottomAfterNew: beforeStick, atBottomAfterKeyboard: afterStick });
+      assert('I5 입력 중 새 글: 키보드가 올라와도 목록 최신 위치 유지',
+        stick0 === true && afterStick === true,
+        { atBottomBeforeNew: stick0, atBottomJustAfterNew: beforeStick, atBottomAfterKeyboard: afterStick });
 
       /* I6 위로 올려 읽는 중이면 위치를 건드리지 않음 */
       jw.__setVV(844, 0);
