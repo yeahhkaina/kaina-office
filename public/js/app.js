@@ -3221,5 +3221,78 @@ function bootCurrentRoute() {
   }
 }
 
+// 모바일 키보드가 올라와도 입력창이 키보드에 딱 붙어 있게 높이를 맞춘다.
+// index.html 의 viewport(interactive-widget=resizes-content)를 지원하는 브라우저(안드로이드 크롬 등)는
+// layout viewport(innerHeight)와 100dvh 가 키보드 높이만큼 함께 줄어들므로, 이 때는 손대지 않는다
+// (여기서 한 번 더 줄이면 높이를 두 번 빼서 대화가 잘려 보인다).
+// 지원하지 않는 브라우저나 resizes-visual 로 동작할 때만 visualViewport 높이를 --app-height 로 넘긴다.
+function initKeyboardViewport() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+
+  const rootStyle = document.documentElement.style;
+  // 이보다 작은 차이는 주소창·도구 모음 변화로 보고 "키보드 없음"으로 본다.
+  const KEYBOARD_MIN_PX = 40;
+  const NEAR_BOTTOM_PX = 96;
+  let frame = 0;
+  let typing = false;
+  let stickToBottom = false;
+
+  const messagesBox = () => document.getElementById("messages-scroll-box");
+
+  // 포커스가 들어온 시점의 위치를 기억해 둔다. 키보드가 올라온 뒤에는 이미 높이가 줄어
+  // "바닥이었는지"를 되짚을 수 없으므로 포커스 직전 값을 쓴다.
+  document.addEventListener(
+    "focusin",
+    (event) => {
+      const target = event.target;
+      if (!target || (target.tagName !== "TEXTAREA" && target.tagName !== "INPUT")) return;
+      const box = messagesBox();
+      typing = true;
+      stickToBottom = !box || box.scrollHeight - box.scrollTop - box.clientHeight <= NEAR_BOTTOM_PX;
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "focusout",
+    (event) => {
+      const target = event.target;
+      if (!target || (target.tagName !== "TEXTAREA" && target.tagName !== "INPUT")) return;
+      typing = false;
+    },
+    true,
+  );
+
+  const keepLatestVisible = () => {
+    if (!typing || !stickToBottom) return;
+    const box = messagesBox();
+    if (box) box.scrollTop = box.scrollHeight;
+  };
+
+  const sync = () => {
+    frame = 0;
+    const covered = Math.round(window.innerHeight - vv.height);
+    if (covered > KEYBOARD_MIN_PX) {
+      rootStyle.setProperty("--app-height", `${Math.round(vv.height)}px`);
+      // 브라우저가 입력칸을 보이려고 화면을 밀어 올린 경우(vv.offsetTop > 0) 앱 위쪽이 잘리므로 되돌린다.
+      if (vv.offsetTop > 0 && document.querySelector(".app-shell, .guest-shell")) window.scrollTo(0, 0);
+    } else {
+      // resizes-content 가 정상 동작해 innerHeight 가 이미 줄어든 경우 또는 키보드가 내려간 경우.
+      rootStyle.removeProperty("--app-height");
+    }
+    keepLatestVisible();
+  };
+
+  const schedule = () => {
+    if (!frame) frame = window.requestAnimationFrame(sync);
+  };
+
+  vv.addEventListener("resize", schedule);
+  vv.addEventListener("scroll", schedule);
+  sync();
+}
+
+initKeyboardViewport();
 resolveRouteAndConsumeKey();
 bootCurrentRoute();

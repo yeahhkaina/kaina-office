@@ -20,7 +20,10 @@ body {
   padding: 0;
   width: 100%;
   max-width: 100%;
-  min-height: 100dvh;
+  /* 앱 화면(.app-shell)은 아래에서 --app-height 로 높이를 잡는다. 여기서 100dvh 를 또 주면
+     모바일 키보드가 올라올 때 키보드 몫을 두 번 빼게 되므로, 기준은 "화면 전체"로만 둔다. */
+  height: 100%;
+  min-height: 100%;
   overflow-x: clip;
   background: var(--bg);
   color: var(--text);
@@ -845,8 +848,10 @@ a.icon-btn {
    6. 앱 레이아웃 (/app): 방 목록 | 대화 | 참가자
    ========================================================================= */
 .app-shell {
-  height: 100dvh;
-  min-height: 100dvh;
+  /* 모바일 키보드가 올라오면 visualViewport 높이를 --app-height 로 받아 키보드 위까지만 쓴다.
+     값이 없으면(키보드 닫힘·데스크톱) 화면 전체 높이(100dvh)를 그대로 쓴다. */
+  height: var(--app-height, 100dvh);
+  min-height: 0;
   width: 100%;
   display: grid;
   grid-template-columns: var(--rooms-w) minmax(0, 1fr) var(--members-w);
@@ -1723,8 +1728,8 @@ a.icon-btn {
    9. 초대받은 사람 화면 (/r/{room}/#k=)
    ========================================================================= */
 .guest-shell {
-  height: 100dvh;
-  min-height: 100dvh;
+  height: var(--app-height, 100dvh);
+  min-height: 0;
   max-width: 800px;
   margin: 0 auto;
   display: flex;
