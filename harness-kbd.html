@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>kaina office 키보드 레이아웃 하네스</title>
+<style>
+  body { margin: 0; background: #222; color: #eee; font: 12px/1.4 system-ui, sans-serif; }
+  iframe { border: 0; display: block; background: #fff; }
+</style>
+</head>
+<body>
+<pre id="out">running…</pre>
+<script>
+/* 모바일 키보드(입력칸-키보드 빈 공간) 수정 검증 하네스.
+   이 페이지는 저장소 루트에 있어 public/ 아래 파일을 상대 경로로 읽는다. */
+(function () {
+  var results = [];
+  function assert(name, pass, detail) { results.push({ name: name, pass: !!pass, detail: detail }); }
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+  function avatar() { return '<span class="avatar avatar-sm"></span>'; }
+  function topbar(title) {
+    return '<header class="pane-topbar"><div class="chat-header-left">' +
+      '<button type="button" class="icon-btn mobile-only">←</button>' +
+      '<h1 class="pane-title">' + title + '</h1></div>' +
+      '<div class="chat-header-right"><button type="button" class="icon-btn">☰</button></div></header>';
+  }
+  function messages() {
+    var html = '<div class="date-divider">12월 4일 금요일</div>';
+    for (var i = 1; i <= 24; i++) {
+      html += '<div class="msg-row' + (i % 3 === 0 ? ' is-mine' : '') + '">' + avatar() +
+        '<div class="msg-col"><div class="msg-meta"><span>' + (i % 3 === 0 ? '나' : '달이') + '</span>' +
+        '<span>오후 1:' + (10 + i) + '</span></div><div class="msg-bubble-row">' +
+        '<div class="msg-bubble">레이아웃 확인용 메시지 ' + i + ' — 키보드가 올라와도 입력칸이 키보드 위에 딱 붙는지 보는 중입니다.</div>' +
+        '</div></div></div>';
+    }
+    return '<div id="messages-scroll-box" class="messages-scroll" role="log" tabindex="0">' + html + '</div>';
+  }
+  function composer() {
+    return '<form class="composer-wrap"><div class="reply-bar" hidden></div>' +
+      '<div class="composer-row" role="group" aria-label="메시지 작성">' +
+      '<textarea id="composer-textarea" class="composer-input" rows="1" placeholder="메시지 입력…"></textarea>' +
+      '<button type="submit" class="btn btn-primary" disabled>보내기</button></div>' +
+      '<p class="composer-hint">Enter 전송 · Shift+Enter 줄바꿈</p></form>';
+  }
+  function shellMarkup(kind) {
+    if (kind === 'guest') {
+      return '<div class="guest-shell">' + topbar('초대받은 방') +
+        '<main id="main-focus" class="chat-pane">' + messages() + '</main>' + composer() + '</div>';
+    }
+    var rooms = '<aside class="rooms-pane">' + topbar('방') + '<div class="rooms-list">';
+    for (var r = 1; r <= 6; r++) rooms += '<button type="button" class="room-card"><span class="room-card-body"><span class="room-card-title">방 ' + r + '</span></span></button>';
+    rooms += '</div></aside>';
+    return '<div class="app-shell" data-mobile-pane="chat">' + rooms +
+      '<main id="main-focus" class="chat-pane">' + topbar('가족 여행 준비') + messages() + composer() + '</main>' +
+      '<aside class="members-pane">' + topbar('참가자') + '</aside></div>';
+  }
+
+  function makeFrame(w, h) {
+    var f = document.createElement('iframe');
+    f.style.cssText = 'width:' + w + 'px;height:' + h + 'px;border:0;display:block;background:#fff';
+    f.setAttribute('width', w); f.setAttribute('height', h);
+    document.body.appendChild(f);
+    return f;
+  }
+  function writeDoc(f, cssHref, styleText, body) {
+    var styles = '<link rel="stylesheet" href="public/css/tokens.css">' +
+      '<link rel="stylesheet" href="public/css/chat-skins.css">' +
+      (styleText ? '<style>' + styleText + '</style>' : '<link rel="stylesheet" href="' + cssHref + '">');
+    var d = f.contentDocument;
+    d.open();
+    d.write('<!doctype html><html lang="ko"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">' +
+      styles + '</head><body>' + body + '</body></html>');
+    d.close();
+  }
+  function rect(el) {
+    if (!el) return null;
+    var b = el.getBoundingClientRect();
+    return { top: Math.round(b.top * 10) / 10, bottom: Math.round(b.bottom * 10) / 10, height: Math.round(b.height * 10) / 10 };
+  }
+  function measure(f) {
+    var d = f.contentDocument, w = f.contentWindow;
+    var shell = d.querySelector('.app-shell') || d.querySelector('.guest-shell');
+    var composer = d.querySelector('.composer-wrap');
+    var pane = d.querySelector('.chat-pane');
+    var box = d.getElementById('messages-scroll-box');
+    var sb = rect(shell), cb = rect(composer);
+    return {
+      innerWidth: w.innerWidth,
+      innerHeight: w.innerHeight,
+      appHeightVar: d.documentElement.style.getPropertyValue('--app-height') || '(none)',
+      shellHeight: sb && sb.height,
+      shellBottom: sb && sb.bottom,
+      chatPaneHeight: rect(pane) && rect(pane).height,
+      composerTop: cb && cb.top,
+      composerBottom: cb && cb.bottom,
+      composerHeight: cb && cb.height,
+      gapUnderComposer: cb ? Math.round((w.innerHeight - cb.bottom) * 10) / 10 : null,
+      docScrollHeight: d.documentElement.scrollHeight,
+      atBottom: box ? (box.scrollHeight - box.scrollTop - box.clientHeight) <= 1 : null,
+      boxTop: box ? Math.round(box.scrollTop) : null,
+      roomsVisible: !!d.querySelector('.rooms-pane') && w.getComputedStyle(d.querySelector('.rooms-pane')).display !== 'none',
+      membersVisible: !!d.querySelector('.members-pane') && w.getComputedStyle(d.querySelector('.members-pane')).display !== 'none'
+    };
+  }
+  function setSize(f, w, h) { f.style.width = w + 'px'; f.style.height = h + 'px'; }
+
+  var OLD_CSS_URL = 'https://raw.githubusercontent.com/yeahhkaina/kaina-office/main/public/css/styles.css';
+
+  async function run() {
+    var oldCss = null;
+    try { oldCss = await (await fetch(OLD_CSS_URL)).text(); } catch (e) { oldCss = null; }
+
+    /* A. 폰(390x844) 일반 상태 */
+    var a = makeFrame(390, 844);
+    writeDoc(a, 'public/css/styles.css', null, shellMarkup('owner'));
+    await wait(1500);
+    a.contentDocument.getElementById('messages-scroll-box').scrollTop = a.contentDocument.getElementById('messages-scroll-box').scrollHeight;
+    await wait(100);
+    var A = measure(a);
+    assert('A1 폰·일반: 앱 높이 = 화면 높이(844)', A.shellHeight === 844, A);
+    assert('A2 폰·일반: 입력칸이 화면 맨 아래에 붙음(빈 공간 0)', A.gapUnderComposer === 0, A.gapUnderComposer);
+    assert('A3 폰·일반: --app-height 없음', A.appHeightVar === '(none)', A.appHeightVar);
+    assert('A4 폰·일반: 한 화면 모바일 레이아웃(방·참가자 숨김)', A.roomsVisible === false && A.membersVisible === false, { rooms: A.roomsVisible, members: A.membersVisible });
+    assert('A5 폰·일반: 대화 목록이 최신 글을 보여 줌', A.atBottom === true, A.atBottom);
+
+    /* B. resizes-content 동작(키보드가 layout viewport 를 줄임): 844 -> 500 */
+    setSize(a, 390, 500);
+    await wait(500);
+    var B = measure(a);
+    assert('B1 resizes-content: 앱 높이 = 500', B.shellHeight === 500, B.shellHeight);
+    assert('B2 resizes-content: 입력칸 아래 빈 공간 0', B.gapUnderComposer === 0, B.gapUnderComposer);
+    assert('B3 resizes-content: --app-height 를 쓰지 않음(높이 두 번 빼기 없음)', B.appHeightVar === '(none)', B.appHeightVar);
+
+    /* C. resizes-visual 대비: 화면 높이는 그대로, 키보드가 가린 만큼만 --app-height 로 보정 */
+    setSize(a, 390, 844);
+    await wait(400);
+    a.contentDocument.documentElement.style.setProperty('--app-height', '500px');
+    await wait(300);
+    var C = measure(a);
+    assert('C1 visual 보정: 앱 높이 = 500', C.shellHeight === 500, C.shellHeight);
+    assert('C2 visual 보정: 입력칸 아래 빈 공간 0', C.gapUnderComposer === 0, C.gapUnderComposer);
+
+    /* D. 키보드가 내려가면 원래 높이로 복귀 */
+    a.contentDocument.documentElement.style.removeProperty('--app-height');
+    await wait(300);
+    var D = measure(a);
+    assert('D1 복귀: 앱 높이 = 844', D.shellHeight === 844, D.shellHeight);
+    assert('D2 복귀: --app-height 제거됨', D.appHeightVar === '(none)', D.appHeightVar);
+
+    /* E. 수정 전 CSS 대조: 같은 상태에서 입력칸이 키보드에 가려지는지(버그 재현) */
+    if (oldCss) {
+      var e = makeFrame(390, 844);
+      writeDoc(e, null, oldCss, shellMarkup('owner'));
+      await wait(1500);
+      e.contentDocument.documentElement.style.setProperty('--app-height', '500px');
+      await wait(300);
+      var E = measure(e);
+      assert('E1 [수정 전 CSS] 같은 조건에서 앱 높이가 844로 남아 입력칸이 가려짐(버그 재현)', E.shellHeight === 844 && E.composerBottom > 500, { shellHeight: E.shellHeight, composerBottom: E.composerBottom });
+      e.remove();
+    } else {
+      assert('E1 [수정 전 CSS] 대조용 CSS 를 가져오지 못함', false, 'fetch 실패');
+    }
+
+    /* F. 초대받은 사람 화면(guest-shell) */
+    var g = makeFrame(390, 844);
+    writeDoc(g, 'public/css/styles.css', null, shellMarkup('guest'));
+    await wait(1500);
+    var F0 = measure(g);
+    g.contentDocument.documentElement.style.setProperty('--app-height', '500px');
+    await wait(300);
+    var F = measure(g);
+    assert('F1 guest: 일반 상태 높이 844', F0.shellHeight === 844, F0.shellHeight);
+    assert('F2 guest: visual 보정 시 높이 500·빈 공간 0', F.shellHeight === 500 && F.gapUnderComposer === 0, { shellHeight: F.shellHeight, gap: F.gapUnderComposer });
+
+    /* G. 데스크톱(1281x800): 세 칸 레이아웃 유지, 입력칸 하단 밀착 */
+    var dk = makeFrame(1281, 800);
+    writeDoc(dk, 'public/css/styles.css', null, shellMarkup('owner'));
+    await wait(1500);
+    var G = measure(dk);
+    assert('G1 데스크톱: 방·참가자 패널 보임', G.roomsVisible === true && G.membersVisible === true, { rooms: G.roomsVisible, members: G.membersVisible });
+    assert('G2 데스크톱: 앱 높이 800·입력칸 빈 공간 0', G.shellHeight === 800 && G.gapUnderComposer === 0, { shellHeight: G.shellHeight, gap: G.gapUnderComposer });
+
+    /* H. 긴 페이지 스크롤 회귀(html/body height:100% 로 문서가 잘리지 않는지) */
+    var tall = '<div class="public-page"><h1>긴 페이지</h1>' + new Array(40).join('<p>' + '스크롤 확인용 문단입니다. '.repeat(12) + '</p>') + '</div>';
+    var p = makeFrame(390, 844);
+    writeDoc(p, 'public/css/styles.css', null, tall);
+    await wait(1200);
+    p.contentWindow.scrollTo(0, 500);
+    await wait(200);
+    var H = {
+      scrollHeight: p.contentDocument.documentElement.scrollHeight,
+      scrollY: Math.round(p.contentWindow.scrollY)
+    };
+    assert('H1 긴 페이지: 문서 높이가 화면보다 큼', H.scrollHeight > 844, H.scrollHeight);
+    assert('H2 긴 페이지: 스크롤이 실제로 움직임', H.scrollY > 0, H.scrollY);
+
+    /* I. 실제 app.js 의 visualViewport 보정 동작 */
+    var j = makeFrame(390, 844);
+    var jBody = '<div id="app-root"></div><div id="sheet-root"></div>' +
+      '<div id="messages-scroll-box" class="messages-scroll" style="height:240px;overflow-y:auto">' +
+      '<div style="height:900px">위쪽 기록</div></div>' +
+      '<textarea id="harness-ta"></textarea>' +
+      '<div class="app-shell" hidden></div>' +
+      '<div style="height:1500px">스크롤 여지</div>' +
+      '<script>' +
+      'window.__fake = new (class extends EventTarget { constructor(){ super(); this._h = window.innerHeight; this.offsetTop = 0; this.offsetLeft = 0; this.pageTop = 0; this.pageLeft = 0; this.scale = 1; this.width = window.innerWidth; } get height(){ return this._h; } set height(v){ this._h = v; } })();' +
+      'Object.defineProperty(window, "visualViewport", { configurable: true, get: function () { return window.__fake; } });' +
+      'window.__setVV = function (h, top) { window.__fake._h = h; window.__fake.offsetTop = top || 0; window.__fake.dispatchEvent(new Event("resize")); };' +
+      '<\/script>' +
+      '<script type="module" src="public/js/app.js"><\/script>';
+    writeDoc(j, 'public/css/styles.css', null, jBody);
+    await wait(2500);
+    var jd = j.contentDocument, jw = j.contentWindow;
+    var I = { loaded: !!jw.__setVV, initial: jd.documentElement.style.getPropertyValue('--app-height') || '(none)' };
+    assert('I0 app.js 로드·초기 상태 --app-height 없음', I.loaded && I.initial === '(none)', I);
+
+    if (I.loaded) {
+      jw.__setVV(500, 0);
+      await wait(400);
+      var I1 = jd.documentElement.style.getPropertyValue('--app-height');
+      assert('I1 키보드 344px 가림 → --app-height = 500px', I1 === '500px', I1);
+
+      jw.__setVV(844, 0);
+      await wait(400);
+      var I2 = jd.documentElement.style.getPropertyValue('--app-height') || '(none)';
+      assert('I2 키보드 닫힘 → --app-height 제거', I2 === '(none)', I2);
+
+      jw.__setVV(814, 0);
+      await wait(400);
+      var I3 = jd.documentElement.style.getPropertyValue('--app-height') || '(none)';
+      assert('I3 30px 차이(주소창 변화)는 키보드로 보지 않음 → --app-height 제거', I3 === '(none)', I3);
+
+      jw.__setVV(844, 0);
+      await wait(300);
+      jw.scrollTo(0, 300);
+      await wait(200);
+      var beforeY = Math.round(jw.scrollY);
+      jw.__setVV(500, 120);
+      await wait(400);
+      var afterY = Math.round(jw.scrollY);
+      assert('I4 화면이 밀려 올라간 경우(vv.offsetTop>0) 스크롤 원위치', beforeY > 0 && afterY === 0, { beforeY: beforeY, afterY: afterY });
+
+      /* I5 입력 중 새 글이 와도 대화 목록 최신 위치 유지 */
+      jw.__setVV(844, 0);
+      await wait(300);
+      var box = jd.getElementById('messages-scroll-box');
+      box.scrollTop = box.scrollHeight;
+      var ta = jd.getElementById('harness-ta');
+      ta.focus();
+      await wait(100);
+      var stick0 = (box.scrollHeight - box.scrollTop - box.clientHeight) <= 1;
+      box.insertAdjacentHTML('beforeend', '<div class="msg-row"><div class="msg-bubble">새로 온 글</div></div>');
+      var beforeStick = (box.scrollHeight - box.scrollTop - box.clientHeight) <= 1;
+      jw.__setVV(500, 0);
+      await wait(400);
+      var afterStick = (box.scrollHeight - box.scrollTop - box.clientHeight) <= 1;
+      assert('I5 입력 중 새 글: 포커스 전 바닥 → 키보드가 올라와도 목록 최신 위치 유지',
+        stick0 === true && beforeStick === false && afterStick === true,
+        { atBottomBeforeNew: stick0, atBottomAfterNew: beforeStick, atBottomAfterKeyboard: afterStick });
+
+      /* I6 위로 올려 읽는 중이면 위치를 건드리지 않음 */
+      jw.__setVV(844, 0);
+      await wait(300);
+      box.scrollTop = 0;
+      ta.focus();
+      await wait(100);
+      jw.__setVV(500, 0);
+      await wait(400);
+      var upTop = Math.round(box.scrollTop);
+      assert('I6 위로 올려 읽는 중에는 목록 위치를 건드리지 않음', upTop === 0, upTop);
+    }
+
+    var failed = results.filter(function (r) { return !r.pass; });
+    window.__RESULTS = { total: results.length, failed: failed.length, results: results };
+    document.getElementById('out').textContent = results.map(function (r) {
+      return (r.pass ? 'PASS ' : 'FAIL ') + r.name + (r.pass ? '' : ' :: ' + JSON.stringify(r.detail));
+    }).join('\n') + '\n\n' + (failed.length ? failed.length + ' FAILED' : 'ALL ' + results.length + ' PASSED');
+  }
+
+  window.__RESULTS = null;
+  run().catch(function (err) {
+    window.__RESULTS = { total: 0, failed: 1, error: String(err && err.stack || err), results: results };
+    document.getElementById('out').textContent = 'ERROR ' + (err && err.stack || err);
+  });
+})();
+</script>
+</body>
+</html>
