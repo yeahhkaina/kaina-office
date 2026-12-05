@@ -181,6 +181,60 @@ it("uploads from all authorized paths, exports metadata, and keeps reads private
   expect(await db.prepare("SELECT COUNT(*) AS n FROM image_storage").first("n")).toBe(0);
 });
 
+it("accepts multipart/form-data with the same validation as a web upload", async () => {
+  const f = await fixture();
+  const p = "/r/" + f.room + "/send";
+  const form = (fields: Record<string, string>, image?: File) => {
+    const data = new FormData();
+    for (const [name, value] of Object.entries(fields)) data.set(name, value);
+    if (image) data.set("image", image);
+    return data;
+  };
+  const one = await getId(await call(p, { method: "POST", key: f.first.key,
+    body: form({ text: "폼으로 올린 사진" }, new File([png()], "a.png", { type: "image/png" })) }));
+  const two = await getId(await call(p, { method: "POST", key: f.guest.key,
+    body: form({ reply_to: String(one) },
+      new File([decodeImageBase64(WEBP)], "a.webp", { type: "image/webp" })) }));
+  const three = await getId(await call(p, { method: "POST", key: f.address.key,
+    body: form({ text: "폼 글만", reply_to: String(two) }) }));
+  const json = await (await call("/api/rooms/" + f.room + "/messages?since=0", { key: f.owner })).json<{
+    messages: { id: number; text: string; reply_to: number | null; image?: object }[];
+  }>();
+  expect(json.messages).toHaveLength(3);
+  expect(json.messages[0]).toMatchObject({ id: one, text: "폼으로 올린 사진", image: { mime: "image/png", width: 3, height: 2 } });
+  expect(json.messages[1]).toMatchObject({ id: two, text: "", reply_to: one, image: { mime: "image/webp" } });
+  expect(json.messages[2]).toMatchObject({ id: three, text: "폼 글만", reply_to: two });
+  expect(json.messages[2].image).toBeUndefined();
+  const raw = await call("/r/" + f.room + "/image/" + one, { key: f.first.key });
+  expect(raw.status).toBe(200);
+  expect(new Uint8Array(await raw.arrayBuffer())).toEqual(png());
+  // A part without a usable type is named from its signature; the bytes still pass the full check.
+  const sniffed = await getId(await call(p, { method: "POST", key: f.guest.key,
+    body: form({ text: "형식 없는 파일" }, new File([png()], "image", { type: "application/octet-stream" })) }));
+  expect(sniffed).toBeGreaterThan(three);
+  const reject = (body: BodyInit, options: { key?: string; enabled?: boolean } = {}) => call(p, {
+    method: "POST", body, ...options,
+  });
+  expect((await reject(form({}, new File([new Uint8Array(70_000)], "big.png", { type: "image/png" })),
+    { key: f.first.key })).status).toBe(413);
+  expect(await (await reject(form({}, new File([new Uint8Array(70_000)], "big.png", { type: "image/png" })),
+    { key: f.first.key })).json()).toMatchObject({ error: "body_too_large" });
+  const gif = await reject(form({}, new File([new Uint8Array([71, 73, 70, 56])], "a.gif", { type: "image/gif" })),
+    { key: f.address.key });
+  expect(gif.status).toBe(415);
+  expect(await gif.json()).toMatchObject({ error: "image_unsupported" });
+  expect((await reject(form({ text: "열쇠 없음" }))).status).toBe(401);
+  expect((await reject(form({}, new File([png()], "a.png", { type: "image/png" })),
+    { key: f.address.key })).status).toBe(415);
+  expect((await reject(form({ text: "꺼짐" }, new File([png()], "a.png", { type: "image/png" })),
+    { key: f.address.key, enabled: false })).status).toBe(503);
+  expect((await reject(new FormData(), { key: f.address.key })).status).toBe(400);
+  // Leave the shared image tables empty for the limit tests that count every stored image.
+  await db.prepare("UPDATE messages SET created_at=unixepoch()-31*86400 WHERE room_id=?").bind(f.room).run();
+  await purge(bindings);
+  expect(await db.prepare("SELECT COUNT(*) AS n FROM message_images").first("n")).toBe(0);
+});
+
 it("shares participant, daily and storage limits and removes images on retention", async () => {
   const f = await fixture();
   const p = "/r/" + f.room + "/image";

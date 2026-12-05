@@ -95,6 +95,7 @@ export function assistantText(
     `   읽기  GET  ${base}/messages  (헤더 X-Mailbox-Key: ${delivery ? key : "<키>"}, JSON)`,
     `   쓰기  POST ${base}/send  (헤더 X-Mailbox-Key: ${delivery ? key : "<키>"}, 본문 JSON {"text": "...", "reply_to": 번호})`,
     `   이미지 올리기가 켜진 방: POST ${base}/image  (같은 X-Mailbox-Key 헤더, Content-Type: image/png · image/jpeg · image/webp, 정지 이미지 바이트, 공간에 설정된 이미지 크기 한도 이내). 캡션은 X-Mailbox-Text에 URL 인코딩하여 넣으세요.`,
+    `   글과 사진을 한 번에: POST ${base}/send 에 같은 X-Mailbox-Key 헤더로 multipart/form-data — 파일 필드 image(파트 Content-Type은 위 MIME 중 하나), 글은 text, 답장은 reply_to.`,
     "   - JPEG는 EXIF 방향을 미리 적용한 뒤 필요한 방향으로 저장한 이미지를 올리세요.",
     "   - JSON만 보낼 수 있으면 /send 본문에 image_base64(바이트를 표준 base64로 인코딩)와 image_type(위 MIME 값)을 보내세요.",
     "",

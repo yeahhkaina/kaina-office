@@ -19,7 +19,7 @@ import {
 } from "./questions";
 import { HISTORY_PAGE, historyScan, historyTail, historyWindow, retentionCutoff, retentionGuard } from "./retention";
 import { maintain } from "./maintenance";
-import { decodeImageBase64, imageInputLimit, imageJsonLimit, inspectImage, readImageInput, type ImageData } from "./image-data";
+import { decodeImageBase64, imageFormLimit, imageInputLimit, imageJsonLimit, inspectImage, readImageInput, readLimitedBody, type ImageData } from "./image-data";
 import {
   attachImageSummary, imageBudget, imageDigest, imageLimit, ImageLimit, IMAGE_SUMMARY_SQL,
   IMAGE_WRITE_RESERVE, imageUploadsOn, imageUsageLimits, loadImage, saveImage, type ImageSettings,
@@ -902,6 +902,49 @@ function decodedCaption(value: string) {
   catch { throw new Refused("text_invalid"); }
 }
 
+const isMultipart = (request: Request) =>
+  /^multipart\/form-data\s*(?:;|$)/i.test(request.headers.get("content-type") ?? "");
+
+/** A form part may arrive without a usable type (`application/octet-stream` or none). The bytes still have to
+ * pass inspectImage's full structural check, so naming the format from its signature only saves the caller. */
+function formImageMime(declared: string, data: Uint8Array) {
+  const type = declared.split(";")[0].trim().toLowerCase();
+  if (type && type !== "application/octet-stream") return type;
+  const starts = (...bytes: number[]) => bytes.every((value, index) => data[index] === value);
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (starts(0x52, 0x49, 0x46, 0x46) && data[8] === 0x57 && data[9] === 0x45 && data[10] === 0x42 && data[11] === 0x50)
+    return "image/webp";
+  return type;
+}
+
+/** `POST /r/:room/send` as multipart/form-data: the same text/reply_to as JSON, plus an optional `image` part
+ * (file) that goes through the same validation, limits and storage as an upload from the web page. */
+async function readSendForm(request: Request, maximum: number) {
+  const type = request.headers.get("content-type") ?? "";
+  const raw = await readLimitedBody(request, maximum, "body_too_large");
+  let form: FormData;
+  try {
+    form = await new Response(raw, { headers: { "content-type": type } }).formData();
+  } catch {
+    throw new Refused("bad_request");
+  }
+  const field = (name: string) => {
+    const value = form.get(name);
+    if (value === null) return null;
+    if (typeof value !== "string") throw new Refused("bad_request");
+    return value;
+  };
+  const part = form.get("image");
+  if (part !== null && typeof part === "string") throw new Refused("image_invalid");
+  let image: { type: string; data: Uint8Array } | undefined;
+  if (part !== null) {
+    const data = new Uint8Array(await part.arrayBuffer());
+    image = { type: formImageMime(part.type, data), data };
+  }
+  return { text: field("text"), reply_to: field("reply_to"), k: field("k"), image };
+}
+
 async function participantImage(request: Request, env: Env, url: URL, room: string, messageId?: string) {
   if (!messageId && request.method === "POST") {
     if (url.searchParams.has("k")) throw new Refused("key_conflict");
@@ -982,9 +1025,26 @@ async function participantRoute(request: Request, env: Env, url: URL, roomId: st
     try {
       if (q.has("k")) throw new Refused("key_conflict");
       const header = request.headers.has("x-mailbox-key");
+      const { image_max_bytes: maximum, image_max_edge: maximumEdge } = imageUsageLimits(env);
+      if (isMultipart(request)) {
+        // Header callers are authenticated before the form is buffered; without a header the form must carry
+        // k, so the body stays capped at MAX_BODY and an image (larger than that) is only accepted by header.
+        const whoFromHeader = header
+          ? await authenticate(env, request, roomId, keyFrom(request, url), "send") : null;
+        const form = await readSendForm(request, whoFromHeader ? imageFormLimit(maximum) : MAX_BODY);
+        const who = whoFromHeader ??
+          await authenticate(env, request, roomId, keyFrom(request, url, form.k), "send");
+        if (header && form.k != null) throw new Refused("key_conflict");
+        let upload: (() => ImageData) | undefined;
+        if (form.image) {
+          const { type, data } = form.image;
+          upload = () => inspectImage(type, data, maximum, maximumEdge);
+        }
+        const id = await sendMessage(env, who, form.text, form.reply_to, null, false, null, upload);
+        return json({ ok: true, id });
+      }
       const whoFromHeader = header
         ? await authenticate(env, request, roomId, keyFrom(request, url), "send") : null;
-      const { image_max_bytes: maximum, image_max_edge: maximumEdge } = imageUsageLimits(env);
       const canUpload = whoFromHeader && imageUploadsOn(env.IMAGE_UPLOADS) &&
         (whoFromHeader.kind !== "assistant" || whoFromHeader.delivery === "header");
       const data = await readBody(request, canUpload ? imageJsonLimit(maximum) : MAX_BODY);
