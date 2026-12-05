@@ -29,7 +29,9 @@ function addName(index: Map<string, Member[]>, label: string, member: Member) {
   if (!existing.some((candidate) => candidate.id === member.id)) index.set(k, [...existing, member]);
 }
 
-/** Leading addresses own the clause, so "부이, 피클 답을 비교" does not ask Pickle again. */
+/** Leading addresses own the clause, so "부이, 피클 답을 비교" does not ask Pickle again.
+ *  Once two names are already listed, a trailing name with the request right after it stays in
+ *  the list, so "솜털, 부이, cue 대답" asks all three. */
 export function routeQuestion(text: string, members: Member[]): QuestionTarget[] {
   if (!members.length) return [];
   const names = new Map<string, Member[]>();
@@ -74,9 +76,12 @@ export function routeQuestion(text: string, members: Member[]): QuestionTarget[]
       const following = remaining.slice(next[0].length);
       const arrow = Boolean(separator && /→|->/.test(separator[1]));
       // A bare name after a comma may be referenced prose. A delimiter or explicit @ ends the address.
-      if (separator && !arrow && !remaining.trimStart().startsWith("@") && following.trim() &&
-          !/^\s*(?:[,，:：]|→|->)/u.test(following) &&
-          !/^(?:이랑|하고|와|과|랑)$/u.test(next[2] ?? "")) break;
+      const referenced = separator && !arrow && !remaining.trimStart().startsWith("@") && following.trim() &&
+        !/^\s*(?:[,，:：]|→|->)/u.test(following) &&
+        !/^(?:이랑|하고|와|과|랑)$/u.test(next[2] ?? "");
+      // Two or more names already listed make a real enumeration, so its last name keeps its place
+      // even when the request follows at once. A group call still needs its own leading form.
+      if (referenced && (terms.length < 2 || allAddresses.has(normalize(next[1])))) break;
       ordered ||= arrow;
       terms.push(next[1]);
       particle = next[2];
