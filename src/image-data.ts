@@ -3,6 +3,8 @@ import { Refused } from "./policy";
 export const MAX_IMAGE_BYTES = 1_000_000;
 export const imageInputLimit = (maximum: number) => maximum;
 export const imageJsonLimit = (maximum: number) => Math.ceil(imageInputLimit(maximum) / 3) * 4 + 16_384;
+/** multipart/form-data carries the image as raw bytes, so only the field headers and the caption need room. */
+export const imageFormLimit = (maximum: number) => imageInputLimit(maximum) + 16_384;
 export const MAX_IMAGE_EDGE = 4096;
 export const DEFAULT_IMAGE_EDGE = 2048;
 const MAX_SECTIONS = 512;
@@ -15,9 +17,12 @@ type Dimensions = { width: number; height: number };
 function invalid(): never { throw new Refused("image_invalid"); }
 function unsupported(): never { throw new Refused("image_unsupported"); }
 
-export async function readImageInput(request: Request, max: number): Promise<Uint8Array> {
+/** Reads the request body, refusing anything above `max` before buffering it. */
+export async function readLimitedBody(
+  request: Request, max: number, code: "body_too_large" | "image_too_large" = "image_too_large",
+): Promise<Uint8Array> {
   const declared = Number(request.headers.get("content-length"));
-  if (declared > max) throw new Refused("image_too_large");
+  if (declared > max) throw new Refused(code);
   const reader = request.body?.getReader();
   if (!reader) invalid();
   const chunks: Uint8Array[] = [];
@@ -29,7 +34,7 @@ export async function readImageInput(request: Request, max: number): Promise<Uin
       total += value.length;
       if (total > max) {
         void reader.cancel().catch(() => {});
-        throw new Refused("image_too_large");
+        throw new Refused(code);
       }
       chunks.push(value);
     }
@@ -44,6 +49,10 @@ export async function readImageInput(request: Request, max: number): Promise<Uin
     offset += chunk.length;
   }
   return all;
+}
+
+export function readImageInput(request: Request, max: number): Promise<Uint8Array> {
+  return readLimitedBody(request, max, "image_too_large");
 }
 
 export function decodeImageBase64(value: unknown, maximum = MAX_IMAGE_BYTES): Uint8Array {
