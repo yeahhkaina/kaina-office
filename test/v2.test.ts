@@ -1405,6 +1405,35 @@ describe("v2.2 scoped conversations", () => {
     expect(routeQuestion("출첵: 확인", [{ ...vooy, name: "출첵1" }, pickle])).toEqual(direct);
   });
 
+  it("keeps the last name of a comma list even when the request follows it at once", () => {
+    const members = [
+      { id: "s", name: "솜털", ai_type: "muse" },
+      { id: "v", name: "부이", ai_type: "vooy" },
+      { id: "c", name: "cue", ai_type: "cue" },
+      { id: "d", name: "달이", ai_type: "claude" },
+      { id: "b", name: "별이", ai_type: "chatgpt" },
+      { id: "p", name: "피클", ai_type: "pickle" },
+    ];
+    const listed = (...ids: string[]) => ids.map((id) => ({ id, step: null, direct: true }));
+    for (const [text, ids] of [
+      ["솜털, 부이, cue 대답", ["s", "v", "c"]],
+      ["달이, 별이, 솜털 이거 해줘", ["d", "b", "s"]],
+      ["달이, 별이, cue, 부이 확인해", ["d", "b", "c", "v"]],
+      ["달이, 별이, 솜털 이거 알아봐", ["d", "b", "s"]],
+      ["cue, 솜털, 부이, 달이 답해", ["c", "s", "v", "d"]],
+      ["cue, 솜털, cue, 부이 확인", ["c", "s", "v"]],
+      ["부이, 솜털에게 전해", ["v"]],
+      ["부이, 피클 답을 비교해 주세요", ["v"]],
+      ["부이, 피클 의견이 궁금해", ["v"]],
+      ["부이, 피클, 전체 확인", ["v", "p"]],
+      ["부이, 피클, 비서들 확인", ["v", "p"]],
+    ] as const) {
+      expect(routeQuestion(text, members), text).toEqual(listed(...ids));
+    }
+    expect(routeQuestion("부이 → 별이 → 달이: 정리해 주세요", members)).toEqual(
+      ["v", "b", "d"].map((id, i) => ({ id, step: i + 1, direct: true })));
+  });
+
   it("routes group calls only to active assistants and leaves ordinary posts unassigned", async () => {
     const owner = await ok(signup());
     const r = await ok(call("/api/rooms", "POST", owner.key, { name: "내 비서들" }));
@@ -1458,6 +1487,9 @@ describe("v2.2 scoped conversations", () => {
     expect((await read()).questions.filter((q) => q.question_id === addressed.id).map((q) => q.participant_id)).toEqual([vooy.participant_id]);
     const all = await ok(post(owner.key, { text: "전체: 한 줄씩 알려주세요" }));
     expect((await read()).questions.filter((q) => q.question_id === all.id)).toHaveLength(3);
+    const named = await ok(post(owner.key, { text: "피클1, 피클2, 부이 대답해 주세요" }));
+    expect((await read()).questions.filter((q) => q.question_id === named.id).map((q) => q.participant_name).sort())
+      .toEqual(["피클1", "피클2", "부이"].sort());
 
     const ask = await ok(post(owner.key, { text: "피클1 → 부이: 정리 후 검토" }));
     await denied(post(otherA.key, { text: "다른 방의 답", reply_to: ask.id }), 403, "forbidden");
