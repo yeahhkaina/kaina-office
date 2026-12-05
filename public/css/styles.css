@@ -1176,6 +1176,7 @@ a.icon-btn {
   border: 1px solid var(--line);
   color: var(--text);
   font-size: var(--fs-15);
+  line-height: var(--lh-base);
   max-width: 100%;
   min-width: 0;
 }
@@ -1197,15 +1198,143 @@ a.icon-btn {
 }
 
 .msg-body {
+  /* 줄간격은 말풍선(스킨·사용자 설정)에서 상속받아 사용자 설정을 덮지 않는다. */
+  line-height: inherit;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.msg-body > :first-child {
+  margin-block-start: 0;
+}
+
+.msg-body > :last-child {
+  margin-block-end: 0;
+}
+
+/* 문단: 입력한 줄바꿈을 그대로 살린다. */
+.msg-para {
+  margin: 0 0 0.55em;
   white-space: pre-wrap;
+}
+
+.msg-para:last-child {
+  margin-block-end: 0;
+}
+
+/* 소제목(## / ###): 과하지 않게 조금만 강조 */
+.msg-heading {
+  margin: 0.9em 0 0.35em;
+  font-weight: 650;
+  font-size: 1em;
+  line-height: 1.45;
+  letter-spacing: -0.005em;
+  white-space: normal;
+  color: inherit;
+}
+
+.msg-heading-1,
+.msg-heading-2 {
+  font-size: 1.03em;
+}
+
+.msg-heading-3 {
+  font-size: 0.99em;
+  opacity: 0.95;
+}
+
+/* 목록: 줄바꿈되어도 번호·불릿 아래로 본문이 정렬된다. */
+.msg-list {
+  margin: 0.15em 0 0.6em;
+  padding-inline-start: 1.3em;
+}
+
+.msg-list:last-child {
+  margin-block-end: 0;
+}
+
+.msg-list .msg-list {
+  margin: 0.25em 0 0.1em;
+}
+
+.msg-list-item {
+  white-space: pre-wrap;
+  padding-inline-start: 0.15em;
+}
+
+.msg-list-item + .msg-list-item {
+  margin-block-start: 0.3em;
+}
+
+.msg-list-item::marker {
+  color: inherit;
+  opacity: 0.85;
+}
+
+/* 굵게·인라인 코드 */
+.msg-body strong {
+  font-weight: 700;
+  color: inherit;
+}
+
+.msg-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.08em 0.36em;
+  border-radius: 5px;
+  background: rgba(128, 128, 128, 0.16);
   overflow-wrap: anywhere;
 }
 
+/* 링크: 스킨별 말풍선 색 위에서도 읽히도록 글자색은 물려받고 밑줄로 구분한다. */
+.msg-body a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.msg-body a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* 긴 글 접힘: 24줄까지만 보이고 말풍선 안 '더 보기'로 이어서 펼친다. */
 .msg-body.is-clamped {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 8;
+  max-height: 36em;
+  max-height: calc(var(--msg-clamp-lines, 24) * 1lh);
   overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2em), transparent);
+}
+
+.msg-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-top: var(--sp-1);
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  opacity: 0.85;
+  cursor: pointer;
+}
+
+.msg-expand-btn:hover {
+  opacity: 1;
+}
+
+.msg-expand-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .msg-code {
@@ -1578,6 +1707,7 @@ a.icon-btn {
 
 .message-full-text {
   min-width: 0;
+  line-height: 1.6;
 }
 
 .kind-grid {

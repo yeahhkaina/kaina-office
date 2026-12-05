@@ -7,8 +7,8 @@ import {
   SENSITIVE_PATTERN,
   kindMeta,
   resolveIntervalMinutes,
-} from "./constants.js?v=2.3.0";
-import { applyTheme, getThemeMode, onThemeChange } from "./theme.js?v=2.3.0";
+} from "./constants.js?v=2.4.2";
+import { applyTheme, getThemeMode, onThemeChange } from "./theme.js?v=2.4.2";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -556,57 +556,195 @@ export function filterFreshMessages(messages, now = nowSeconds(), retentionDays 
   return messages.filter((m) => Number.isFinite(m?.created_at) && m.created_at > cutoff);
 }
 
-/** 긴 글 접힘 기준: 8줄 초과 또는 360자 초과 */
+/** 긴 글 접힘 기준: 30줄 초과 또는 1400자 초과 (일반적인 비서 답변은 접히지 않게 넉넉히 둔다) */
 export function isLongMessage(text) {
   if (typeof text !== "string") return false;
   const lines = text.split("\n").length;
-  return lines > 8 || [...text].length > 360;
+  return lines > 30 || [...text].length > 1400;
 }
 
-const URL_SPLIT = /(https?:\/\/[^\s<>()]+)/g;
+/** 말풍선 안에서 펼치기엔 너무 긴 글: 전체 보기 창(복사 포함)을 함께 제공하는 기준 */
+export function isVeryLongMessage(text) {
+  if (typeof text !== "string") return false;
+  const lines = text.split("\n").length;
+  return lines > 140 || [...text].length > 7000;
+}
 
-function appendLinkedText(container, plainSegment) {
+// 인라인 서식 토큰: `코드` → **굵게** → [라벨](주소) → 맨 URL 순서로 한 번에 훑는다.
+// 모든 결과는 createElement/textContent로만 만들므로 HTML 주입이 성립하지 않는다.
+const INLINE_TOKEN = /`([^`\n]+)`|\*\*([^*\n]+(?:\*(?!\*)[^*\n]*)*)\*\*|\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+)/g;
+
+/** http:/https:만 링크로 허용하고, 그 밖의 스킴(javascript: 등)은 null */
+function safeHttpHref(raw) {
+  try {
+    const parsed = new URL(String(raw));
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.href;
+  } catch {
+    /* 주소로 해석되지 않으면 링크로 만들지 않는다 */
+  }
+  return null;
+}
+
+function buildAnchor(href, label) {
+  return el("a", {
+    href,
+    target: "_blank",
+    rel: "noopener noreferrer",
+    text: label,
+  });
+}
+
+/** 한 줄(또는 문단) 안의 인라인 서식을 안전한 DOM 노드로 변환 */
+function appendInline(container, rawSegment, depth = 0) {
+  const text = String(rawSegment ?? "");
+  if (!text) return;
   let lastIdx = 0;
-  for (const match of plainSegment.matchAll(URL_SPLIT)) {
+  for (const match of text.matchAll(INLINE_TOKEN)) {
     const idx = match.index ?? 0;
     if (idx > lastIdx) {
-      container.appendChild(document.createTextNode(plainSegment.slice(lastIdx, idx)));
+      container.appendChild(document.createTextNode(text.slice(lastIdx, idx)));
     }
-    let rawUrl = match[0];
-    let trailing = "";
-    while (rawUrl.length > 8 && /[.,;:!?'"`]$/.test(rawUrl)) {
-      trailing = rawUrl.slice(-1) + trailing;
-      rawUrl = rawUrl.slice(0, -1);
-    }
-    let safeHref = null;
-    try {
-      const parsed = new URL(rawUrl);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-        safeHref = parsed.href;
+    const [full, code, bold, label, mdUrl, autoUrl] = match;
+    if (code !== undefined) {
+      container.appendChild(el("code", { className: "msg-inline-code", text: code }));
+    } else if (bold !== undefined) {
+      const strong = el("strong");
+      if (depth < 2) appendInline(strong, bold, depth + 1);
+      else strong.textContent = bold;
+      container.appendChild(strong);
+    } else if (mdUrl !== undefined) {
+      const href = safeHttpHref(mdUrl);
+      if (href) {
+        container.appendChild(buildAnchor(href, label || mdUrl));
+      } else {
+        // 안전하지 않은 주소는 링크로 만들지 않고 입력 그대로 보여 준다.
+        container.appendChild(document.createTextNode(full));
       }
-    } catch {
-      safeHref = null;
+    } else if (autoUrl !== undefined) {
+      let rawUrl = autoUrl;
+      let trailing = "";
+      while (rawUrl.length > 8 && /[.,;:!?'"`\]]$/.test(rawUrl)) {
+        trailing = rawUrl.slice(-1) + trailing;
+        rawUrl = rawUrl.slice(0, -1);
+      }
+      const href = safeHttpHref(rawUrl);
+      if (href) {
+        container.appendChild(buildAnchor(href, rawUrl));
+        if (trailing) container.appendChild(document.createTextNode(trailing));
+      } else {
+        container.appendChild(document.createTextNode(autoUrl));
+      }
     }
-    if (safeHref) {
-      container.appendChild(
-        el(
-          "a",
-          { href: safeHref, target: "_blank", rel: "noopener noreferrer", text: rawUrl },
-        ),
-      );
-    } else {
-      container.appendChild(document.createTextNode(rawUrl));
-    }
-    if (trailing) container.appendChild(document.createTextNode(trailing));
-    lastIdx = idx + match[0].length;
+    lastIdx = idx + full.length;
   }
-  if (lastIdx < plainSegment.length) {
-    container.appendChild(document.createTextNode(plainSegment.slice(lastIdx)));
+  if (lastIdx < text.length) {
+    container.appendChild(document.createTextNode(text.slice(lastIdx)));
+  }
+}
+
+const LIST_LINE = /^(\s*)([-*•]|\d{1,3}[.)])\s+(.*)$/;
+const HEADING_LINE = /^\s{0,3}(#{1,4})\s+(.+?)\s*#*\s*$/;
+
+function listDepth(indent) {
+  const width = String(indent ?? "").replace(/\t/g, "  ").length;
+  return Math.min(3, Math.floor(width / 2));
+}
+
+/**
+ * 일반 텍스트 구간을 문단·소제목·목록 블록으로 나눠 DOM 생성.
+ * (코드 블록은 호출하는 쪽에서 따로 처리한다.)
+ */
+function appendTextBlocks(container, segment) {
+  const lines = String(segment ?? "").split("\n");
+  let para = null; // 진행 중인 문단 노드
+  const listStack = []; // [{ depth, listEl, lastLi }]
+
+  const closeList = () => {
+    listStack.length = 0;
+  };
+  const closePara = () => {
+    para = null;
+  };
+
+  for (const line of lines) {
+    if (!line.trim()) {
+      closePara();
+      closeList();
+      continue;
+    }
+
+    const heading = HEADING_LINE.exec(line);
+    if (heading) {
+      closePara();
+      closeList();
+      const level = heading[1].length;
+      const node = el("p", {
+        className: `msg-heading msg-heading-${Math.min(level, 3)}`,
+      });
+      appendInline(node, heading[2]);
+      container.appendChild(node);
+      continue;
+    }
+
+    const listLine = LIST_LINE.exec(line);
+    if (listLine) {
+      closePara();
+      const depth = listDepth(listLine[1]);
+      const ordered = /^\d/.test(listLine[2]);
+      const start = ordered ? Number.parseInt(listLine[2], 10) : 0;
+
+      while (listStack.length && listStack[listStack.length - 1].depth > depth) listStack.pop();
+      let frame = listStack[listStack.length - 1];
+      let listEl = null;
+
+      if (frame && frame.depth === depth) {
+        if (frame.ordered !== ordered) {
+          listStack.pop();
+          frame = listStack[listStack.length - 1];
+        } else {
+          listEl = frame.listEl;
+        }
+      }
+
+      if (!listEl) {
+        listEl = el(ordered ? "ol" : "ul", { className: "msg-list" });
+        if (ordered && Number.isFinite(start) && start > 1) listEl.setAttribute("start", String(start));
+        const parentLi = frame?.lastLi;
+        (parentLi ?? container).appendChild(listEl);
+        const nextFrame = { depth, ordered, listEl, lastLi: null };
+        listStack.push(nextFrame);
+        frame = nextFrame;
+      }
+
+      const li = el("li", { className: "msg-list-item" });
+      appendInline(li, listLine[3]);
+      listEl.appendChild(li);
+      frame.lastLi = li;
+      continue;
+    }
+
+    // 목록 안에서 들여 쓴 이어지는 줄은 직전 항목에 붙인다(불릿 아래로 정렬 유지).
+    const frame = listStack[listStack.length - 1];
+    if (frame?.lastLi && /^\s{2,}|^\t/.test(line)) {
+      frame.lastLi.appendChild(document.createTextNode("\n"));
+      appendInline(frame.lastLi, line.trim());
+      continue;
+    }
+
+    closeList();
+    if (!para) {
+      para = el("p", { className: "msg-para" });
+      container.appendChild(para);
+    } else {
+      para.appendChild(document.createTextNode("\n"));
+    }
+    appendInline(para, line);
   }
 }
 
 /**
- * 본문을 코드 블록(``` ... ```)과 일반 텍스트(자동 링크 포함)로 안전하게 분리해 DOM 생성
+ * 본문을 코드 블록(``` ... ```)과 서식 있는 텍스트(문단·소제목·목록·굵게·인라인 코드·링크)로
+ * 안전하게 분리해 DOM 생성한다. innerHTML은 쓰지 않는다.
  */
 export function buildSafeMessageNodes(rawText) {
   const text = String(rawText ?? "");
@@ -617,10 +755,7 @@ export function buildSafeMessageNodes(rawText) {
   for (const match of text.matchAll(fenceRegex)) {
     const idx = match.index ?? 0;
     if (idx > cursor) {
-      const before = text.slice(cursor, idx);
-      const span = el("div");
-      appendLinkedText(span, before);
-      wrapper.appendChild(span);
+      appendTextBlocks(wrapper, text.slice(cursor, idx));
     }
     const codeBody = match[1].replace(/\n$/, "");
     wrapper.appendChild(el("pre", { className: "msg-code" }, el("code", { text: codeBody })));
@@ -628,14 +763,7 @@ export function buildSafeMessageNodes(rawText) {
   }
 
   if (cursor < text.length) {
-    const rest = text.slice(cursor);
-    if (cursor === 0) {
-      appendLinkedText(wrapper, rest);
-    } else {
-      const span = el("div");
-      appendLinkedText(span, rest);
-      wrapper.appendChild(span);
-    }
+    appendTextBlocks(wrapper, text.slice(cursor));
   }
   return wrapper;
 }
