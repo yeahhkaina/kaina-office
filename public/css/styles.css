@@ -34,6 +34,23 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* 앱 화면(/app, /r/…)에서는 문서(window) 자체가 스크롤되지 않게 잠근다.
+   모바일에서 대화를 끝까지 내리거나 주소창·툴바 높이가 바뀔 때 문서가 함께 밀리면
+   .app-shell 위쪽이 잘리고 아래에 --bg 빈 공간이 드러나기 때문이다.
+   홈·도움말처럼 .doc-page 를 쓰는 일반 문서 페이지는 지금처럼 문서 스크롤을 그대로 둔다.
+   :has() 를 모르는 브라우저를 위해 app.js 가 html.app-viewport-lock 클래스를 함께 붙인다. */
+html:has(.app-shell, .guest-shell),
+html.app-viewport-lock {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body:has(.app-shell, .guest-shell),
+html.app-viewport-lock body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 [hidden] {
   display: none !important;
 }
@@ -850,6 +867,11 @@ a.icon-btn {
 .app-shell {
   /* 모바일 키보드가 올라오면 visualViewport 높이를 --app-height 로 받아 키보드 위까지만 쓴다.
      값이 없으면(키보드 닫힘·데스크톱) 화면 전체 높이(100dvh)를 그대로 쓴다. */
+  /* 문서 스크롤이나 툴바 높이 변화에 밀리지 않도록 뷰포트에 고정한다. */
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
   height: var(--app-height, 100dvh);
   min-height: 0;
   width: 100%;
@@ -883,13 +905,27 @@ a.icon-btn {
 
 .pane-topbar {
   min-height: var(--topbar-h);
-  padding: 0 var(--sp-3) 0 var(--sp-4);
+  padding: 0 var(--sp-2) 0 var(--sp-3);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
   flex-shrink: 0;
+}
+
+/* 상단 바는 세로 공간을 적게 쓰도록 바 안 버튼을 36px 로 눕는다.
+   (터치 기기에서도 32~36px 이상을 유지해 누르기 어렵지 않게 한다.) */
+.pane-topbar .btn {
+  min-height: 36px;
+  padding-block: var(--sp-1);
+  padding-inline: var(--sp-3);
+  font-size: var(--fs-13);
+}
+
+.pane-topbar .icon-btn {
+  min-width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
 }
 
 .pane-title {
@@ -1021,11 +1057,6 @@ a.icon-btn {
   flex-shrink: 0;
 }
 
-.pane-topbar .icon-btn {
-  min-width: var(--control-h-sm);
-  min-height: var(--control-h-sm);
-}
-
 .title-stack {
   display: flex;
   flex-direction: column;
@@ -1043,27 +1074,6 @@ a.icon-btn {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.trust-strip.chat-trust-notice {
-  display: block;
-  flex-shrink: 0;
-  padding-block: 0;
-}
-
-.chat-trust-notice > summary {
-  min-height: var(--control-h-sm);
-  padding-block: var(--sp-2);
-  cursor: pointer;
-}
-
-.chat-trust-notice > summary:focus-visible {
-  outline-offset: -2px;
-}
-
-.chat-trust-notice > p {
-  margin: 0;
-  padding-bottom: var(--sp-2);
 }
 
 .status-slot {
@@ -1094,6 +1104,15 @@ a.icon-btn {
   padding-block: var(--sp-5) var(--sp-4);
   display: flex;
   flex-direction: column;
+}
+
+/* 앱 안쪽 스크롤 영역은 끝에 닿아도 바깥(문서·상위 영역)으로 스크롤이 번지지 않게 한다. */
+.messages-scroll,
+.rooms-list,
+.members-body,
+.settings-scroll,
+.sheet-body {
+  overscroll-behavior-y: contain;
 }
 
 .date-divider {
@@ -1914,6 +1933,11 @@ a.icon-btn {
    9. 초대받은 사람 화면 (/r/{room}/#k=)
    ========================================================================= */
 .guest-shell {
+  /* 초대받은 사람 화면도 뷰포트에 고정한다(가운데 정렬 레이아웃은 그대로). */
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
   height: var(--app-height, 100dvh);
   min-height: 0;
   max-width: 800px;
@@ -2138,8 +2162,12 @@ a.icon-btn {
 
   .pane-topbar .icon-btn,
   .sheet-header .icon-btn {
-    min-width: var(--control-h);
-    min-height: var(--control-h);
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .pane-topbar .btn {
+    min-height: 36px;
   }
 
   #composer-shortcut-hint {

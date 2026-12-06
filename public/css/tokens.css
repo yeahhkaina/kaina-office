@@ -116,7 +116,7 @@
   --touch-min: var(--control-h);
 
   /* ---- 레이아웃 ---- */
-  --topbar-h: 56px;
+  --topbar-h: 44px;
   --rooms-w: 272px;
   --members-w: 296px;
   --measure: 720px;
