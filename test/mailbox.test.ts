@@ -493,12 +493,12 @@ describe("limits", () => {
     const roomId = await room();
     const p = await member(roomId, "사용자", "human");
     expect((await post(roomId, p.key, { text: "가".repeat(2000) })).status).toBe(200);
-    expect((await post(roomId, p.key, { text: "나".repeat(2001) })).status).toBe(413);
+    expect((await post(roomId, p.key, { text: "나".repeat(10001) })).status).toBe(413);
     expect((await post(roomId, p.key, { text: "   " })).status).toBe(400);
     const big = await req(`/r/${roomId}/send`, {
       method: "POST",
       headers: { "x-mailbox-key": p.key, ...JSON_TYPE },
-      body: "{" + " ".repeat(20000) + "}",
+      body: "{" + " ".repeat(70000) + "}",
     });
     expect(big.status).toBe(413);
     expect((await post(roomId, p.key, { text: "a\u0007b" })).status).toBe(400);
@@ -513,6 +513,21 @@ describe("limits", () => {
     });
     expect(notJson.status).toBe(400);
     expect((await req(`/r/${roomId}/read?k=${"a".repeat(30000)}`)).status).toBe(414);
+  });
+
+  it("accepts long Korean drafts up to 10,000 chars and refuses beyond", async () => {
+    const roomId = await room();
+    const p = await member(roomId, "사용자", "human");
+    // 한글 3,000자(9,000바이트) 블로그 초안은 한 번에 올라간다.
+    expect((await post(roomId, p.key, { text: "가".repeat(3000) })).status).toBe(200);
+    // 문자 수 상한: 10,000자(한글 30,000바이트)
+    expect((await post(roomId, p.key, { text: "나".repeat(10000) })).status).toBe(200);
+    expect((await post(roomId, p.key, { text: "다".repeat(10001) })).status).toBe(413);
+    // 경계 바로 아래(9,999자)도 통과
+    expect((await post(roomId, p.key, { text: "라".repeat(9999) })).status).toBe(200);
+    const stored = await read(roomId, p.key);
+    expect(stored.status).toBe(200);
+    expect(await stored.text()).toContain("가".repeat(3000));
   });
 });
 
@@ -605,7 +620,7 @@ describe("connection text and leaks", () => {
     expect(text).toContain(`GET ${base}/read?k=${p.key}`);
     expect(text).toContain(`${base}/send?k=${p.key}&c=<확인값>&text=`);
     expect(text).toContain(`POST ${base}/send`);
-    for (const word of ["10분 이상", "확인 그만", "사용량", "2000자", "30일"]) expect(text).toContain(word);
+    for (const word of ["10분 이상", "확인 그만", "사용량", "10000자", "30일"]) expect(text).toContain(word);
     const pickle = (await member(roomId, "피클1", "assistant", { assistant_type: "pickle" })).assistant_text;
     expect(pickle).toContain("5분보다 자주 확인하지 마세요");
     expect(pickle).toContain("권장은 10분 이상");
