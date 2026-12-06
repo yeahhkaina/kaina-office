@@ -59,7 +59,7 @@ for (const width of [360, 1440]) {
   await page.goto(base + "/app/" + room + "/#k=" + key);
   await wait(selector);
   assert.equal(await page.evaluate((selector) => document.querySelectorAll(selector).length, selector), 2);
-  assert.equal(await page.evaluate(() => document.querySelector("#composer-textarea").maxLength), 2000);
+  assert.equal(await page.evaluate(() => document.querySelector("#composer-textarea").maxLength), 10000);
   assert.equal(await page.evaluate(() => document.querySelectorAll(".msg-body.is-clamped").length), 2);
 
   for (const [text, image] of [[caption, true], [longLine, false]]) {

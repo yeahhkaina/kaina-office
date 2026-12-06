@@ -1357,6 +1357,62 @@ a.icon-btn {
   margin: 2px var(--sp-1) 0;
 }
 
+/* 원문 복사: 말풍선 안에서 '더 보기'와 나란히, 늘 보이게 두어 한 번에 누를 수 있게 한다. */
+.msg-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-3);
+  margin-top: var(--sp-1);
+}
+
+.msg-inline-actions .msg-expand-btn {
+  margin-top: 0;
+}
+
+.msg-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--control-h-sm);
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  opacity: 0.85;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.msg-copy-btn:hover {
+  opacity: 1;
+}
+
+.msg-copy-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.msg-copy-btn .icon-sm {
+  width: 14px;
+  height: 14px;
+}
+
+.msg-copy-btn.is-copied {
+  color: var(--accent);
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .msg-copy-btn {
+    min-height: var(--touch-min);
+    padding: 0 var(--sp-1);
+  }
+}
+
 /* 답장: 마우스 올림, 키보드 초점, 터치 선택에 맞춰 표시한다. */
 .msg-reply-btn {
   width: var(--control-h-sm);

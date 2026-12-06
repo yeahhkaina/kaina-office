@@ -1,5 +1,6 @@
-import { createImagePicker } from "./images.js?v=2.4.2";
-import { assistantDefault } from "./assistant-defaults.js?v=2.4.2";
+import { copyPlainText } from "./clipboard.js?v=2.4.3";
+import { createImagePicker } from "./images.js?v=2.4.3";
+import { assistantDefault } from "./assistant-defaults.js?v=2.4.3";
 // 시트·모달 화면 모음 (화면 6 참가자 넣기, 화면 7 참가자 상세·재발급, 답 옮기기, 새 방·방 수정)
 // - 보안 수칙 4: 참가자 추가 창과 재발급 창을 열 때마다 전달 방식을 기본값 '헤더(header)'로 초기화
 // - 보안 수칙 6: 연결 상태(created / connected / last_seen)는 추측하지 않고 서버가 준 status 값만 표시
@@ -16,8 +17,8 @@ import {
   validateIntervalMinutesInput,
   validateMessageInput,
   validateNameInput,
-} from "./constants.js?v=2.4.2";
-import { AVATAR_PRESETS, PARTICIPANT_FILTERS, avatarThumbnail, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.2";
+} from "./constants.js?v=2.4.3";
+import { AVATAR_PRESETS, PARTICIPANT_FILTERS, avatarThumbnail, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.3";
 import {
   appendNodes,
   buildAvatar,
@@ -30,8 +31,8 @@ import {
   formatAgo,
   icon,
   resolveLastCheckedSeconds,
-} from "./dom.js?v=2.4.2";
-import { getKindUsageCounts, recordKindUsage } from "./keystore.js?v=2.4.2";
+} from "./dom.js?v=2.4.3";
+import { getKindUsageCounts, recordKindUsage } from "./keystore.js?v=2.4.3";
 
 /** 서버가 돌려준 status 값만으로 3단계 표시 정보를 만든다(클라이언트 추측 금지) */
 export function serverParticipantStatus(p) {
@@ -1327,7 +1328,7 @@ export function openRelaySheet(
         id: "relay-answer-text",
         className: "textarea",
         rows: "5",
-        maxlength: "2000",
+        maxlength: "10000",
         placeholder: "AI(예: 하크·챗GPT·제미나이)에게서 받은 답을 여기에 붙여 넣으세요",
       });
 
@@ -1430,12 +1431,10 @@ export function openMessageSheet(sheets, { messageId, sender, when, text, relaye
         type: "button",
         className: "btn btn-block",
         onClick: async () => {
-          try {
-            await navigator.clipboard.writeText(text);
-            status.textContent = "글 전체를 복사했습니다.";
-          } catch {
-            status.textContent = "복사할 수 없습니다. 본문을 선택해 복사해 주세요.";
-          }
+          const copied = await copyPlainText(text);
+          status.textContent = copied
+            ? "글 전체를 원문 그대로 복사했습니다."
+            : "복사할 수 없습니다. 본문을 선택해 복사해 주세요.";
         },
       }, icon("copy", "icon-sm"), "전체 복사");
 
