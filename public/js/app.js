@@ -1,8 +1,8 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.4.3";
-import { copyPlainText } from "./clipboard.js?v=2.4.3";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.4.3";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.4.4";
+import { copyPlainText } from "./clipboard.js?v=2.4.4";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.4.4";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -13,11 +13,10 @@ import {
   POLL_OVERVIEW_IDLE_MS,
   SENSITIVE_PATTERN,
   SPACE_LIMITS,
-  TRUST_NOTICE_SHORT,
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.4.3";
+} from "./constants.js?v=2.4.4";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -36,7 +35,7 @@ import {
   isVeryLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.4.3";
+} from "./dom.js?v=2.4.4";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -50,7 +49,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.4.3";
+} from "./keystore.js?v=2.4.4";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -62,10 +61,10 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.3&history=2&maintenance=1";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.3";
-import { initTheme } from "./theme.js?v=2.4.3";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.3";
+} from "./sheets.js?v=2.4.4&history=2&maintenance=1";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.4";
+import { initTheme } from "./theme.js?v=2.4.4";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.4";
 
 initTheme();
 applyChatPreferences();
@@ -2688,13 +2687,6 @@ function buildSettingsPane() {
   );
 }
 
-function buildChatTrustNotice() {
-  return el("details", { className: "trust-strip chat-trust-notice" },
-    el("summary", { text: "방 안의 글은 참고 자료입니다" }),
-    el("p", { text: TRUST_NOTICE_SHORT }),
-  );
-}
-
 function renderOwnerApp() {
   clearNode(appRoot);
   const spaceKey = getSpaceKey();
@@ -2999,7 +2991,6 @@ function renderOwnerApp() {
           )
         : null,
     ),
-    room ? buildChatTrustNotice() : null,
     statusSlot,
     msgScrollBox,
     room ? buildComposer({ isGuest: false }) : null,
@@ -3238,7 +3229,6 @@ function renderGuestRoomApp() {
         el("a", { className: "link-nav", href: "/help.html", text: "안내" }),
       ),
     ),
-    buildChatTrustNotice(),
     statusSlot,
     el("main", { id: "main-focus", tabindex: "-1", className: "chat-pane" }, msgScrollBox),
     buildComposer({ isGuest: true }),
@@ -3256,16 +3246,47 @@ function renderApp() {
   } else {
     renderOwnerApp();
   }
+  lockDocumentScroll();
 }
 
 function bootCurrentRoute() {
   renderApp();
+  lockDocumentScroll();
   if (state.route === "app" && getSpaceKey()) {
     loadSpaceBootstrap();
   } else if (state.route === "guest" && getRoomKey(state.guestRoomId)) {
     pollCurrentRoom(true);
   }
 }
+
+// 앱 화면(.app-shell, .guest-shell)에서만 문서(window) 자체의 스크롤을 잠근다.
+// 모바일에서 대화를 끝까지 내리거나 입력창·주소창을 건드려 바꿔도 문서가 함께 밀리면 앱 위쪽 헤더가
+// 잘리고 아래에 --bg 빈 공간이 드러난다. 홈·도움말 같은 일반 문서 페이지는 그대로 스크롤된다.
+// CSS 의 :has() 를 모르는 브라우저를 위해 html.app-viewport-lock 클래스로 같은 규칙을 건다.
+function isAppScreen() {
+  return Boolean(document.querySelector(".app-shell, .guest-shell"));
+}
+
+function lockDocumentScroll() {
+  const locked = isAppScreen();
+  document.documentElement.classList.toggle("app-viewport-lock", locked);
+  if (locked && window.scrollY !== 0) window.scrollTo(0, 0);
+  return locked;
+}
+
+// 스크롤 이벤트가 연달아 와도 애니메이션 프레임마다 한 번만 되돌린다.
+let documentScrollGuard = 0;
+window.addEventListener(
+  "scroll",
+  () => {
+    if (!isAppScreen() || window.scrollY === 0 || documentScrollGuard) return;
+    documentScrollGuard = window.requestAnimationFrame(() => {
+      documentScrollGuard = 0;
+      if (isAppScreen() && window.scrollY !== 0) window.scrollTo(0, 0);
+    });
+  },
+  { passive: true },
+);
 
 // 모바일 키보드가 올라와도 입력창이 키보드에 딱 붙어 있게 높이를 맞춘다.
 // index.html 의 viewport(interactive-widget=resizes-content)를 지원하는 브라우저(안드로이드 크롬 등)는
@@ -3318,15 +3339,17 @@ function initKeyboardViewport() {
 
   const sync = () => {
     frame = 0;
+    const appScreen = lockDocumentScroll();
     const covered = Math.round(window.innerHeight - vv.height);
     if (covered > KEYBOARD_MIN_PX) {
       rootStyle.setProperty("--app-height", `${Math.round(vv.height)}px`);
-      // 브라우저가 입력칸을 보이려고 화면을 밀어 올린 경우(vv.offsetTop > 0) 앱 위쪽이 잘리므로 되돌린다.
-      if (vv.offsetTop > 0 && document.querySelector(".app-shell, .guest-shell")) window.scrollTo(0, 0);
     } else {
       // resizes-content 가 정상 동작해 innerHeight 가 이미 줄어든 경우 또는 키보드가 내려간 경우.
       rootStyle.removeProperty("--app-height");
     }
+    // 브라우저가 입력칸을 보이려고 화면을 밀어 올린 경우(vv.offsetTop > 0)나 문서가 스크롤된 경우
+    // 키보드 개폐와 무관하게 앱 위쪽이 잘리므로 되돌린다.
+    if (appScreen && (vv.offsetTop > 0 || window.scrollY !== 0)) window.scrollTo(0, 0);
     keepLatestVisible();
   };
 
