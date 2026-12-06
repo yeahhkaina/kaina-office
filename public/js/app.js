@@ -1,7 +1,8 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.4.2";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.4.2";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.4.3";
+import { copyPlainText } from "./clipboard.js?v=2.4.3";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.4.3";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +17,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.4.2";
+} from "./constants.js?v=2.4.3";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -35,7 +36,7 @@ import {
   isVeryLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.4.2";
+} from "./dom.js?v=2.4.3";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -49,7 +50,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.4.2";
+} from "./keystore.js?v=2.4.3";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -61,10 +62,10 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.2&history=2&maintenance=1";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.2";
-import { initTheme } from "./theme.js?v=2.4.2";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.2";
+} from "./sheets.js?v=2.4.3&history=2&maintenance=1";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.3";
+import { initTheme } from "./theme.js?v=2.4.3";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.3";
 
 initTheme();
 applyChatPreferences();
@@ -1618,6 +1619,34 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
         }, "전체보기")
       : null;
 
+    // 화면에 그린 HTML이 아니라 서버가 저장한 원문(m.text)을 그대로 복사한다.
+    // 마크다운 기호(**, #, 목록, 링크)까지 그대로 살아 있어 다른 AI·메모장에 붙여 쓸 수 있다.
+    const copyLabel = el("span", { text: "복사" });
+    let copyReset = 0;
+    const copyBtn = el(
+      "button",
+      {
+        type: "button",
+        className: "msg-copy-btn",
+        "aria-label": `${displaySender}의 글 원문을 그대로 복사`,
+        title: "원문 그대로 복사",
+        onClick: async () => {
+          const copied = await copyPlainText(m.text);
+          copyLabel.textContent = copied ? "복사됨" : "복사 실패";
+          copyBtn.classList.toggle("is-copied", copied);
+          copyBtn.setAttribute("aria-label", copied ? "원문을 복사했습니다" : "원문을 복사하지 못했습니다");
+          window.clearTimeout(copyReset);
+          copyReset = window.setTimeout(() => {
+            copyLabel.textContent = "복사";
+            copyBtn.classList.remove("is-copied");
+            copyBtn.setAttribute("aria-label", `${displaySender}의 글 원문을 그대로 복사`);
+          }, 1600);
+        },
+      },
+      icon("copy", "icon-sm"),
+      copyLabel,
+    );
+
     // 같은 사람이 5분 안에 이어 쓴 글은 한 묶음으로 보여 아바타·이름 반복을 없앤다.
     const senderKey = String(m.relayed_for || m.participant_id || m.sender);
     const grouped = !serverRelayed && prevSender === senderKey && m.created_at - prevAt < 300;
@@ -1670,7 +1699,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
         },
       }) : null,
       m.text ? bodyNode : null,
-      expandBtn,
+      m.text ? el("div", { className: "msg-inline-actions" }, expandBtn, copyBtn) : expandBtn,
       buildQuestionStatus(m, isGuest),
     );
 
@@ -2108,7 +2137,7 @@ function buildComposer({ isGuest }) {
     id: "composer-textarea",
     className: "composer-input",
     rows: "1",
-    maxlength: "2000",
+    maxlength: "10000",
     placeholder: "메시지 입력…",
     "aria-label": "메시지 입력",
     "aria-describedby": "composer-shortcut-hint",

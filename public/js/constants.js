@@ -1,5 +1,5 @@
-import { assistantDefault, DEFAULT_INTERVAL_MINUTES } from "./assistant-defaults.js?v=2.4.2";
-export { DEFAULT_INTERVAL_MINUTES, INTERVAL_PRESETS } from "./assistant-defaults.js?v=2.4.2";
+import { assistantDefault, DEFAULT_INTERVAL_MINUTES } from "./assistant-defaults.js?v=2.4.3";
+export { DEFAULT_INTERVAL_MINUTES, INTERVAL_PRESETS } from "./assistant-defaults.js?v=2.4.3";
 
 // 브랜드 상수·한도·참가자 종류·검증 규칙 (src/brand.ts 및 src/policy.ts 정합)
 
@@ -10,8 +10,8 @@ export const SPACE_LIMITS = Object.freeze({
   rooms: 5,
   participants: 8,
   messages_per_day: 500,
-  message_bytes: 4096,
-  max_chars: 2000,
+  message_bytes: 32768,
+  max_chars: 10000,
   retention_days: 30,
   assistant_read_seconds: 30,
 });
@@ -291,7 +291,7 @@ export const ERROR_MESSAGES = {
   image_site_daily: "오늘 우편함의 이미지 올리기 한도에 도달했습니다. 한국 시각 오전 9시 이후 다시 시도해 주세요.",
   image_space_daily: "오늘 이 공간의 이미지 올리기 한도에 도달했습니다. 한국 시각 오전 9시 이후 다시 시도해 주세요.",
   image_participant_minute: "이미지를 너무 자주 올렸습니다. 잠시 뒤 다시 시도해 주세요.",
-  text_too_long: "글이 너무 깁니다(최대 2,000자 · 4KB 이내).",
+  text_too_long: "글이 너무 깁니다(최대 10,000자 · 32KB 이내).",
   offline: "오프라인 상태입니다. 인터넷 연결이 돌아오면 자동으로 다시 읽습니다.",
   network: "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
 };
