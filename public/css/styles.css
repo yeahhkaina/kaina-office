@@ -1106,6 +1106,51 @@ a.icon-btn {
   flex-direction: column;
 }
 
+/* 대화 스크롤 위에 '새 글' 단추를 겹쳐 두기 위한 자리(레이아웃은 예전과 같다). */
+.messages-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.messages-wrap > .messages-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+/* 맨 위 글을 읽는 중에 새 글이 와도 화면을 끌어내리지 않고 이 단추로 알린다. */
+.jump-to-latest {
+  position: absolute;
+  left: 50%;
+  bottom: var(--sp-3);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.16);
+  cursor: pointer;
+  z-index: 4;
+}
+
+.jump-to-latest[hidden] {
+  display: none;
+}
+
+.jump-to-latest:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* 앱 안쪽 스크롤 영역은 끝에 닿아도 바깥(문서·상위 영역)으로 스크롤이 번지지 않게 한다. */
 .messages-scroll,
 .rooms-list,
