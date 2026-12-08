@@ -1,8 +1,8 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.4.4";
-import { copyPlainText } from "./clipboard.js?v=2.4.4";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.4.4";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.4.5";
+import { copyPlainText } from "./clipboard.js?v=2.4.5";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.4.5";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.4.4";
+} from "./constants.js?v=2.4.5";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -35,7 +35,7 @@ import {
   isVeryLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.4.4";
+} from "./dom.js?v=2.4.5";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -49,7 +49,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.4.4";
+} from "./keystore.js?v=2.4.5";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -61,10 +61,16 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.4&history=2&maintenance=1";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.4";
-import { initTheme } from "./theme.js?v=2.4.4";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.4";
+} from "./sheets.js?v=2.4.5&history=2&maintenance=1";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.5";
+import { initTheme } from "./theme.js?v=2.4.5";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.5";
+import {
+  anchorScrollDelta,
+  createMessageViewState,
+  isNearBottom,
+  pickScrollAnchor,
+} from "./message-view-state.js?v=2.4.5";
 
 initTheme();
 applyChatPreferences();
@@ -73,6 +79,8 @@ const appRoot = document.getElementById("app-root");
 const sheetRoot = document.getElementById("sheet-root");
 const sheets = createSheetManager(sheetRoot);
 const imageViewer = createImageViewer();
+// 다시 그려도 남겨야 하는 대화 화면 상태(펼쳐 둔 글·아직 안 읽은 새 글 수)
+const messageView = createMessageViewState();
 const SPACE_KEY_ONCE_NOTICE = "이 링크가 로그인 열쇠예요(1회만 표시). 서버에 원문이 남지 않아 다시 볼 수 없으니 지금 복사해 보관하세요.";
 let composerPicker;
 
@@ -1039,6 +1047,7 @@ function resetRoomView(roomId) {
   state.memberFilter = "all";
   state.replyTo = null;
   state.settingsOpen = false;
+  messageView.clear();
 }
 
 async function selectRoom(roomId, switchMobileToChat = true) {
@@ -1163,6 +1172,11 @@ async function pollCurrentRoom(initial = false, refreshOverview = false) {
       if (replies.length) notifyAssistantReply(roomId, replies.at(-1).id);
     }
     if (newMessages.length) state.lastInputAt = Date.now();
+    if (newMessages.length) {
+      // 위쪽 글을 읽는 중이면 끌어내리지 않고 알림만 남긴다.
+      const box = document.getElementById("messages-scroll-box");
+      if (!box || !isNearBottom(box)) messageView.addUnread(newMessages.length);
+    }
     if (!msgData.more) state.notificationsArmed = true;
 
     state.offline = false;
@@ -1260,6 +1274,11 @@ function observeHistoryScroll(box) {
     const current = box.scrollTop;
     const reachedTop = current <= 48 && current < top;
     top = current;
+    // 사용자가 직접 끝까지 내리면 '새 글' 알림을 지운다.
+    if (isNearBottom(box) && messageView.unreadCount() > 0) {
+      messageView.clearUnread();
+      syncJumpToLatestChip();
+    }
     if (reachedTop && !state.historyError) void loadOlderMessages();
   }, { passive: true });
 }
@@ -1479,7 +1498,10 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
   imageViewer.resetViewport();
   const oldTop = scrollBox.scrollTop;
   const oldHeight = scrollBox.scrollHeight;
-  const wasNearBottom = oldHeight - oldTop - scrollBox.clientHeight < 64;
+  // 맨 아래(새 글 자리)를 보고 있을 때만 새 글로 따라 내려간다.
+  const wasNearBottom = isNearBottom(scrollBox);
+  // 위쪽 글을 읽는 중이면 그 글을 기준점으로 잡아 두고, 다시 그린 뒤 같은 자리로 돌려놓는다.
+  const anchor = prepended ? null : captureScrollAnchor(scrollBox);
   const restoreHistoryFocus = scrollBox.contains(document.activeElement) && document.activeElement?.dataset.historyMore === "true";
   clearNode(scrollBox);
 
@@ -1519,6 +1541,8 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
 
   // 렌더링 직전에도 항상 30일 만료 필터 강제 적용
   const fresh = filterFreshMessages(state.messages, nowSeconds(), state.retentionDays);
+  // 화면에 없는 글의 펼침 기록은 정리한다.
+  messageView.retain(fresh.map((m) => m.id));
   if (!fresh.length) {
     scrollBox.appendChild(
       el(
@@ -1584,20 +1608,23 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
 
     const bodyNode = buildSafeMessageNodes(m.text);
     const longMsg = isLongMessage(m.text);
-    if (longMsg) bodyNode.classList.add("is-clamped");
+    // 폴링으로 다시 그려도 사용자가 펼쳐 둔 글은 접지 않는다.
+    const expanded = messageView.isExpanded(m.id);
+    if (longMsg && !expanded) bodyNode.classList.add("is-clamped");
 
     // 잘리는 긴 글은 말풍선 안에서 바로 펼친다(모달을 거치지 않아 읽기 흐름이 끊기지 않는다).
     const expandBtn = longMsg
       ? el("button", {
           type: "button",
           className: "msg-expand-btn",
-          "aria-expanded": "false",
+          "aria-expanded": String(expanded),
           onClick: () => {
             const collapsed = bodyNode.classList.toggle("is-clamped");
+            messageView.setExpanded(m.id, !collapsed);
             expandBtn.textContent = collapsed ? "더 보기" : "접기";
             expandBtn.setAttribute("aria-expanded", String(!collapsed));
           },
-        }, "더 보기")
+        }, expanded ? "접기" : "더 보기")
       : null;
 
     // 아주 긴 글(대화 기록·표 붙여넣기 등)만 전체 보기 창으로 복사·열람할 수 있게 둔다.
@@ -1739,7 +1766,7 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
 
     const row = el(
       "article",
-      { className: `msg-row${isMine ? " is-mine" : ""}${grouped ? " is-grouped" : ""}${state.actionMsgId === m.id ? " show-actions" : ""}` },
+      { className: `msg-row${isMine ? " is-mine" : ""}${grouped ? " is-grouped" : ""}${state.actionMsgId === m.id ? " show-actions" : ""}`, dataset: { messageId: m.id } },
       grouped
         ? el("span", { className: "avatar-spacer", "aria-hidden": "true" })
         : buildAvatar(displaySender, kMeta.id, isMine ? "workspace-own-avatar" : "", profileWithAvatar(matchedMember)),
@@ -1757,7 +1784,68 @@ function renderMessagesTimeline(scrollBox, prepended = false, newMessages = []) 
   }
 
   if (prepended) scrollBox.scrollTop = oldTop + scrollBox.scrollHeight - oldHeight;
-  else scrollBox.scrollTop = wasNearBottom ? scrollBox.scrollHeight : oldTop;
+  else if (wasNearBottom) scrollBox.scrollTop = scrollBox.scrollHeight;
+  else if (anchor) scrollBox.scrollTop += restoreScrollAnchor(scrollBox, anchor);
+  else scrollBox.scrollTop = oldTop;
+  if (wasNearBottom) messageView.clearUnread();
+  syncJumpToLatestChip();
+}
+
+/**
+ * 다시 그리기 전에 화면 위쪽에 걸쳐 있는 글을 기준점으로 잡는다.
+ * 늘 스크롤 영역의 모든 글을 재지 않고, 화면 위쪽을 지나간 글에서 바로 멈춘다.
+ */
+function captureScrollAnchor(scrollBox) {
+  const boxTop = scrollBox.getBoundingClientRect().top;
+  const items = [];
+  for (const node of scrollBox.children) {
+    const id = node.dataset?.messageId;
+    if (!id) continue;
+    const top = node.getBoundingClientRect().top;
+    items.push({ id, top });
+    if (top > boxTop) break;
+  }
+  return pickScrollAnchor(items, boxTop);
+}
+
+/** 기준점 글이 다시 그린 화면에서 얼마나 움직였는지 돌려준다(그만큼 scrollTop 을 되돌린다). */
+function restoreScrollAnchor(scrollBox, anchor) {
+  const node = scrollBox.querySelector(`[data-message-id="${anchor.id}"]`);
+  if (!node) return 0;
+  return anchorScrollDelta(anchor, node.getBoundingClientRect().top, scrollBox.getBoundingClientRect().top);
+}
+
+/** 맨 아래에 붙어 있지 않을 때만 뜨는 '새 글' 알림 단추 */
+function buildJumpToLatestChip() {
+  return el(
+    "button",
+    {
+      type: "button",
+      id: "jump-to-latest",
+      className: "jump-to-latest",
+      hidden: true,
+      "aria-label": "새 글 보기",
+      onClick: () => {
+        const box = document.getElementById("messages-scroll-box");
+        messageView.clearUnread();
+        if (box) box.scrollTop = box.scrollHeight;
+        syncJumpToLatestChip();
+      },
+    },
+    icon("chevronDown", "icon-sm"),
+    el("span", { className: "jump-to-latest-label", text: "새 글" }),
+  );
+}
+
+/** 안 읽은 새 글 수만큼 알림 단추를 갱신한다(맨 아래를 보고 있으면 숨김). */
+function syncJumpToLatestChip() {
+  const chip = document.getElementById("jump-to-latest");
+  if (!chip) return;
+  const count = messageView.unreadCount();
+  chip.hidden = count <= 0;
+  const label = chip.querySelector(".jump-to-latest-label");
+  if (label) label.textContent = count > 0 ? `새 글 ${count}` : "새 글";
+  chip.setAttribute("aria-label", count > 0 ? `새 글 ${count}개 보기` : "새 글 보기");
 }
 
 function canRelayFor(participant, directlyAddressed = false) {
@@ -2853,6 +2941,8 @@ function renderOwnerApp() {
   });
   renderMessagesTimeline(msgScrollBox);
   observeHistoryScroll(msgScrollBox);
+  // 맨 아래로 내리지 않고 계속 읽을 수 있게 스크롤 영역 위에 '새 글' 단추를 둔다.
+  const messagesWrap = el("div", { className: "messages-wrap" }, msgScrollBox, buildJumpToLatestChip());
 
   const chatPane = el(
     "main",
@@ -2992,7 +3082,7 @@ function renderOwnerApp() {
         : null,
     ),
     statusSlot,
-    msgScrollBox,
+    messagesWrap,
     room ? buildComposer({ isGuest: false }) : null,
   );
   shell.appendChild(chatPane);
@@ -3176,6 +3266,7 @@ function renderGuestRoomApp() {
   });
   renderMessagesTimeline(msgScrollBox);
   observeHistoryScroll(msgScrollBox);
+  const messagesWrap = el("div", { className: "messages-wrap" }, msgScrollBox, buildJumpToLatestChip());
 
   const shell = el(
     "div",
@@ -3230,7 +3321,7 @@ function renderGuestRoomApp() {
       ),
     ),
     statusSlot,
-    el("main", { id: "main-focus", tabindex: "-1", className: "chat-pane" }, msgScrollBox),
+    el("main", { id: "main-focus", tabindex: "-1", className: "chat-pane" }, messagesWrap),
     buildComposer({ isGuest: true }),
   );
 
