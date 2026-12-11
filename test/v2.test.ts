@@ -63,6 +63,7 @@ type Reply = {
     interval_minutes: number;
     status: string;
     is_owner: boolean;
+    revoked: boolean;
     issued_at_message_id: number;
     first_read_at: number | null;
     last_read_at: number | null;
@@ -786,12 +787,13 @@ describe("rooms, participants and messages", () => {
     );
     expect(attempts.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 429]);
     const p = await member(r.room_id, s.key);
+    await ok(call("/api/me", "PATCH", s.key, { participant_limit: 6 }));
     const more = await Promise.all(
       Array.from({ length: 7 }, (_, i) =>
         call(path + "/participants", "POST", s.key, { name: "사람" + i, kind: "human" }),
       ),
     );
-    expect(more.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 200, 200, 429]);
+    expect(more.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 429, 429, 429]);
     await denied(call(path + "/messages", "POST", s.key, { text: "a".repeat(10001) }), 400, "invalid");
     await denied(call(path + "/messages", "POST", s.key, { text: "😀".repeat(8193) }), 400, "invalid");
     await ok(call(path + "/messages", "POST", s.key, { text: "한".repeat(8000) + "a".repeat(2000) }));
@@ -1536,6 +1538,32 @@ describe("v2.2 scoped conversations", () => {
     await denied(call(p, "POST", owner.key, { name: "추가 불가", kind: "human" }), 429, "quota");
     expect(await ok(patchMe(owner.key, { room_limit: 30, participant_limit: 50 })))
       .toMatchObject({ room_limit: 30, participant_limit: 50, retention_days: 30 });
+  });
+
+  it("counts only active participants against the room capacity and reads the old default of 8 as the new 20", async () => {
+    const owner = await ok(signup());
+    const first = await room(owner.key);
+    const me = () => ok(call("/api/me", "GET", owner.key));
+    // 새 공간의 기본 정원은 20명이다.
+    expect(await me()).toMatchObject({ participant_limit: 20, limits: { participants: 20 } });
+    // 이 변경 전에 만든 공간(D1 행에 옛 기본값 8이 남아 있음)도 마이그레이션 없이 바로 20명으로 읽는다.
+    await db.prepare("UPDATE spaces SET participant_limit=8 WHERE id=?").bind(owner.space_id).run();
+    expect(await me()).toMatchObject({ participant_limit: 20, limits: { participants: 20 } });
+    const path = pathOf(first.room_id) + "/participants";
+    const seats = [];
+    for (let i = 0; i < 19; i++) seats.push(await ok(call(path, "POST", owner.key, { name: "자리" + i, kind: "human" })));
+    // 주인 1 + 19 = 20명이 차면 새 자리는 거절한다.
+    await denied(call(path, "POST", owner.key, { name: "넘치는 자리", kind: "human" }), 429, "quota");
+    // 폐기한 참가자는 정원을 차지하지 않는다.
+    await ok(call(path + "/" + seats[0].participant_id + "/revoke", "POST", owner.key));
+    await ok(call(path, "POST", owner.key, { name: "뮤즈", kind: "assistant", ai_type: "muse" }));
+    // 폐기된 참가자는 정원에서 빠지지만 서버 목록에는 상태와 함께 남는다(화면이 기본으로 숨긴다).
+    const rows = (await ok(call(path, "GET", owner.key))).participants;
+    expect(rows.filter((p) => p.revoked).map((p) => p.name)).toEqual(["자리0"]);
+    expect(rows.filter((p) => !p.revoked)).toHaveLength(20);
+    // 주인이 직접 고른 낮은 정원은 그대로 지켜진다.
+    await ok(patchMe(owner.key, { participant_limit: 2 }));
+    await denied(call(path, "POST", owner.key, { name: "낮은 정원", kind: "human" }), 429, "quota");
   });
 
   it("lets only the owner set a daily post limit and enforces it across concurrent senders", async () => {

@@ -24,7 +24,7 @@ import {
   type Env,
   type Participant,
 } from "./app";
-import { MAX_DAILY_POST_LIMIT, MAX_ROOM_PARTICIPANTS, MAX_ROOMS, SPACE_LIMITS } from "./brand";
+import { effectiveParticipantLimit, MAX_DAILY_POST_LIMIT, MAX_ROOM_PARTICIPANTS, MAX_ROOMS, SPACE_LIMITS } from "./brand";
 import {
   capStage, DailyCapacity, dayCount, dayStart, estimateBindings, estimatedWrites, roomDeletionCost,
   spaceDailyWriteLimit, spaceRevocationCost, STOP_MUTATIONS, STOP_TRAFFIC, type WriteCost,
@@ -115,11 +115,11 @@ async function spaceCredential(request: Request, env: Env, revoke: boolean, defe
   // Only these two revocation routes may match the currently stored key during an explicit maintenance closure.
   const requiredEpoch = revoke && env.KEY_EPOCH === "closed" ? null : await currentEpoch(env);
   const space = await env.DB.prepare(
-    "SELECT id,key_epoch,retention_days,retention_rev,request_day,request_count,request_write_estimate,request_minute,request_minute_count" +
+    "SELECT id,key_epoch,retention_days,retention_rev,participant_limit,request_day,request_count,request_write_estimate,request_minute,request_minute_count" +
     " FROM spaces WHERE key_hash=? AND status='active' AND (? IS NULL OR key_epoch=?)",
   )
     .bind(hash, requiredEpoch, requiredEpoch)
-    .first<{ id: string; key_epoch: number; retention_days: number | null; retention_rev: number } & SpaceReadUsage>();
+    .first<{ id: string; key_epoch: number; retention_days: number | null; retention_rev: number; participant_limit: number } & SpaceReadUsage>();
   if (!space) {
     if (!(await allow(env, "auth_fail", source))) {
       rememberDenied(env.DB, source, credential, nowSeconds());
@@ -144,8 +144,11 @@ async function spaceCredential(request: Request, env: Env, revoke: boolean, defe
     epoch,
     epoch,
   );
-  const { id, key_epoch, retention_days, retention_rev, ...usage } = space;
-  return { id, guard, epoch, allocation, retentionDays: retention_days, retentionRev: retention_rev, usage };
+  const { id, key_epoch, retention_days, retention_rev, participant_limit, ...usage } = space;
+  return {
+    id, guard, epoch, allocation, retentionDays: retention_days, retentionRev: retention_rev,
+    participantLimit: effectiveParticipantLimit(participant_limit), usage,
+  };
 }
 
 type Space = Awaited<ReturnType<typeof spaceCredential>>;
@@ -252,8 +255,9 @@ async function mySpace(env: Env, space: Space, action: string, method: string, b
     const { assistant_defaults, ...row } = info.results[0];
     const { service_write_estimate, ...spaceUsage } = usage.results[0];
     const estimate = Number(service_write_estimate);
-    return json({ ...row, assistant_defaults: JSON.parse(assistant_defaults as string), limits: {
-      ...SPACE_LIMITS, ...imageUsageLimits(env), rooms: row.room_limit, participants: row.participant_limit, retention_days: row.retention_days,
+    const participantLimit = effectiveParticipantLimit(Number(row.participant_limit));
+    return json({ ...row, participant_limit: participantLimit, assistant_defaults: JSON.parse(assistant_defaults as string), limits: {
+      ...SPACE_LIMITS, ...imageUsageLimits(env), rooms: row.room_limit, participants: participantLimit, retention_days: row.retention_days,
       messages_per_day: row.daily_post_limit, max_messages_per_day: MAX_DAILY_POST_LIMIT,
       max_rooms: MAX_ROOMS, max_participants: MAX_ROOM_PARTICIPANTS,
       space_daily_write_limit: space.allocation, space_requests_per_day: LIMITS.space_day[0],
@@ -284,7 +288,8 @@ async function mySpace(env: Env, space: Space, action: string, method: string, b
       ).bind(rooms, people, days === undefined ? 0 : 1, days ?? null, id, body.confirm === "보관 기간 단축" ? 1 : 0, posts),
     ]);
     if (!updated.results.length) throw new Refused("invalid");
-    return json(updated.results[0]);
+    const row = updated.results[0] as Record<string, unknown>;
+    return json({ ...row, participant_limit: effectiveParticipantLimit(Number(row.participant_limit)) });
   }
   if (action === "me/assistant-defaults" && method === "PATCH") {
     const { ai_type, delivery } = body;
@@ -553,7 +558,7 @@ async function members(
     const savedPath = isAssistant && defaults.delivery !== "manual" ? "$." + ai : null;
     guards.push(
       requireSql(db, "quota",
-        "(SELECT count(*) FROM participants WHERE room_id=?)<(SELECT participant_limit FROM spaces WHERE id=?)", room, space.id),
+        "(SELECT count(*) FROM participants WHERE room_id=? AND revoked=0)<?", room, space.participantLimit),
       db.prepare(
         "INSERT INTO participants(id,room_id,name,kind,key_hash,key_epoch,ai_type,delivery,interval_minutes,device_label,role_note,created_at)" +
         " SELECT ?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,json_extract(assistant_defaults,?9),?10)," +

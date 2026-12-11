@@ -1,6 +1,7 @@
-import { copyPlainText } from "./clipboard.js?v=2.4.5";
-import { createImagePicker } from "./images.js?v=2.4.5";
-import { assistantDefault } from "./assistant-defaults.js?v=2.4.5";
+import { copyPlainText } from "./clipboard.js?v=2.4.6";
+import { createImagePicker } from "./images.js?v=2.4.6";
+import { assistantDefault } from "./assistant-defaults.js?v=2.4.6";
+import { splitMembers } from "./member-list.js?v=2.4.6";
 // 시트·모달 화면 모음 (화면 6 참가자 넣기, 화면 7 참가자 상세·재발급, 답 옮기기, 새 방·방 수정)
 // - 보안 수칙 4: 참가자 추가 창과 재발급 창을 열 때마다 전달 방식을 기본값 '헤더(header)'로 초기화
 // - 보안 수칙 6: 연결 상태(created / connected / last_seen)는 추측하지 않고 서버가 준 status 값만 표시
@@ -17,8 +18,8 @@ import {
   validateIntervalMinutesInput,
   validateMessageInput,
   validateNameInput,
-} from "./constants.js?v=2.4.5";
-import { AVATAR_PRESETS, PARTICIPANT_FILTERS, avatarThumbnail, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.5";
+} from "./constants.js?v=2.4.6";
+import { AVATAR_PRESETS, PARTICIPANT_FILTERS, avatarThumbnail, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.6";
 import {
   appendNodes,
   buildAvatar,
@@ -31,8 +32,8 @@ import {
   formatAgo,
   icon,
   resolveLastCheckedSeconds,
-} from "./dom.js?v=2.4.5";
-import { getKindUsageCounts, recordKindUsage } from "./keystore.js?v=2.4.5";
+} from "./dom.js?v=2.4.6";
+import { getKindUsageCounts, recordKindUsage } from "./keystore.js?v=2.4.6";
 
 /** 서버가 돌려준 status 값만으로 3단계 표시 정보를 만든다(클라이언트 추측 금지) */
 export function serverParticipantStatus(p) {
@@ -1159,8 +1160,10 @@ export function openMobileMembersSheet(
   sheets,
   { roomName, participants, trigger, onPickParticipant, onOpenAdd },
 ) {
+  // 폐기된 참가자는 방을 읽거나 쓸 수 없고 정원에서도 빠지므로 기본 목록과 인원 수에서 뻐다.
+  const { active, revoked } = splitMembers(participants);
   sheets.openSheet({
-    title: `${roomName} 참가자 (${participants.length})`,
+    title: `${roomName} 참가자 (${active.length})`,
     trigger,
     buildBody: (bodyBox) => {
       const addBtn = onOpenAdd ? el(
@@ -1177,14 +1180,12 @@ export function openMobileMembersSheet(
       const list = el("div", { className: "doc-list" });
       const filter = el("select", { className: "select", "aria-label": "참가자 역할 필터" },
         ...PARTICIPANT_FILTERS.map(([value, text]) => el("option", { value, text })));
-      function render() {
-      clearNode(list);
-      const visible = participants.filter((p) => filter.value === "all" || participantRole(p) === filter.value);
-      for (const p of visible) {
+      let showRevoked = false;
+      function rowFor(p) {
         const meta = kindMeta(p);
         const st = serverParticipantStatus(p);
         const isAssistant = p.kind === "assistant" && !p.is_owner && !p.revoked;
-        const row = el(
+        return el(
           onPickParticipant ? "button" : "div",
           onPickParticipant ? {
             type: "button",
@@ -1206,9 +1207,30 @@ export function openMobileMembersSheet(
             onPickParticipant && isAssistant ? buildLiveScheduleNode(p, "inline", "member-schedule-line", "span") : null,
           ),
         );
-        list.appendChild(row);
       }
-      if (!visible.length) list.append(el("p", { className: "field-hint", text: "해당 역할의 참가자가 없습니다." }));
+      function render() {
+        clearNode(list);
+        const visible = active.filter((p) => filter.value === "all" || participantRole(p) === filter.value);
+        for (const p of visible) list.appendChild(rowFor(p));
+        if (!visible.length) list.append(el("p", { className: "field-hint", text: "해당 역할의 참가자가 없습니다." }));
+        if (revoked.length) {
+          list.appendChild(el(
+            "button",
+            {
+              type: "button",
+              className: "mini-action-btn",
+              onClick: () => { showRevoked = !showRevoked; render(); },
+            },
+            showRevoked ? `폐기된 참가자 ${revoked.length}명 숨기기` : `폐기된 참가자 ${revoked.length}명 보기`,
+          ));
+          if (showRevoked) {
+            list.append(el("p", {
+              className: "field-hint",
+              text: "폐기된 참가자는 방을 읽거나 쓸 수 없고 정원에서도 빠집니다. 다시 쓰려면 항목을 열어 새 열쇠를 발급하세요.",
+            }));
+            for (const p of revoked) list.appendChild(rowFor(p));
+          }
+        }
       }
       filter.addEventListener("change", render);
       render();
