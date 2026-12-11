@@ -141,8 +141,8 @@ async function enrollChecked(env: Env, url: URL, body: Record<string, unknown>, 
     ),
     db.prepare("UPDATE invite_codes SET used=used+1 WHERE code_hash=?").bind(hash),
     db
-      .prepare("INSERT INTO spaces(id,key_hash,key_epoch,created_at,created_ip_hash,last_seen_at) VALUES(?,?,?,?,?,?)")
-      .bind(id, keyHash, epoch, now, ipHash, now),
+      .prepare("INSERT INTO spaces(id,key_hash,key_epoch,created_at,created_ip_hash,last_seen_at,participant_limit) VALUES(?,?,?,?,?,?,?)")
+      .bind(id, keyHash, epoch, now, ipHash, now, SPACE_LIMITS.participants),
     ...inserts,
     db.prepare(RAISE_FLOOR).bind(epoch),
     addWriteEstimate(db, day, SIGNUP_WRITE_WEIGHT),

@@ -1,5 +1,5 @@
-import { assistantDefault, DEFAULT_INTERVAL_MINUTES } from "./assistant-defaults.js?v=2.4.5";
-export { DEFAULT_INTERVAL_MINUTES, INTERVAL_PRESETS } from "./assistant-defaults.js?v=2.4.5";
+import { assistantDefault, DEFAULT_INTERVAL_MINUTES } from "./assistant-defaults.js?v=2.4.6";
+export { DEFAULT_INTERVAL_MINUTES, INTERVAL_PRESETS } from "./assistant-defaults.js?v=2.4.6";
 
 // 브랜드 상수·한도·참가자 종류·검증 규칙 (src/brand.ts 및 src/policy.ts 정합)
 
@@ -8,7 +8,7 @@ export const HERO_TAGLINE = "사람과 AI 비서들이 한 방에서 같은 글�
 
 export const SPACE_LIMITS = Object.freeze({
   rooms: 5,
-  participants: 8,
+  participants: 20,
   messages_per_day: 500,
   message_bytes: 32768,
   max_chars: 10000,

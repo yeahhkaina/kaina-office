@@ -1,8 +1,8 @@
 // 아르센 우편함 v2 메인 앱 컨트롤러 (화면 1~9 라우팅 · 폴링 · 보안 수칙 통합)
 
-import { apiRequest, isAuthRefusal } from "./api.js?v=2.4.5";
-import { copyPlainText } from "./clipboard.js?v=2.4.5";
-import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.4.5";
+import { apiRequest, isAuthRefusal } from "./api.js?v=2.4.6";
+import { copyPlainText } from "./clipboard.js?v=2.4.6";
+import { applyChatPreferences, notifyAssistantReply, openChatSettings, shouldSubmitMessage } from "./chat-settings.js?v=2.4.6";
 import {
   BRAND_NAME,
   HERO_TAGLINE,
@@ -16,7 +16,7 @@ import {
   errorMessage,
   kindMeta,
   validateMessageInput,
-} from "./constants.js?v=2.4.5";
+} from "./constants.js?v=2.4.6";
 import {
   buildAvatar,
   buildHeroIllustration,
@@ -35,7 +35,7 @@ import {
   isVeryLongMessage,
   nowSeconds,
   refreshLiveCheckNodes,
-} from "./dom.js?v=2.4.5";
+} from "./dom.js?v=2.4.6";
 import {
   clearRoomKey,
   clearSpaceKey,
@@ -49,7 +49,7 @@ import {
   setRoomRemember,
   setSpaceKey,
   setSpaceRemember,
-} from "./keystore.js?v=2.4.5";
+} from "./keystore.js?v=2.4.6";
 import {
   createSheetManager,
   makeTwoStepButton,
@@ -61,16 +61,17 @@ import {
   openRoomCreateSheet,
   openRoomManageSheet,
   serverParticipantStatus,
-} from "./sheets.js?v=2.4.5&history=2&maintenance=1";
-import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.5";
-import { initTheme } from "./theme.js?v=2.4.5";
-import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.5";
+} from "./sheets.js?v=2.4.6&history=2&maintenance=1";
+import { PARTICIPANT_FILTERS, participantNotes, participantRole, participantRoleLabel } from "./participant-avatar.js?v=2.4.6";
+import { splitMembers } from "./member-list.js?v=2.4.6";
+import { initTheme } from "./theme.js?v=2.4.6";
+import { createImagePicker, createImageViewer, formatImageBytes, postImage } from "./images.js?v=2.4.6";
 import {
   anchorScrollDelta,
   createMessageViewState,
   isNearBottom,
   pickScrollAnchor,
-} from "./message-view-state.js?v=2.4.5";
+} from "./message-view-state.js?v=2.4.6";
 
 initTheme();
 applyChatPreferences();
@@ -123,6 +124,7 @@ const state = {
   imageDraft: null,
   imageRevision: null,
   memberFilter: "all",
+  showRevokedMembers: false, // 폐기된 참가자를 목록에 펼쳐 볼지 (기본 숨김)
   guestMeta: { roomName: "", meName: "", meId: "" },
   replyTo: null,
 
@@ -1892,41 +1894,65 @@ function renderDesktopMembersList(box) {
     box.appendChild(el("p", { className: "field-hint", text: "방을 선택하면 참가자 목록이 표시됩니다." }));
     return;
   }
-  const members = currentParticipants().filter((p) => state.memberFilter === "all" || participantRole(p) === state.memberFilter);
-  for (const p of members) {
-    const meta = kindMeta(p);
-    const st = serverParticipantStatus(p);
-    const isAssistant = p.kind === "assistant" && !p.is_owner && !p.revoked;
-    box.appendChild(
-      el(
-        "button",
-        {
-          type: "button",
-          className: "member-row",
-          onClick: (e) => triggerParticipantDetail(p, e.currentTarget),
+  // 폐기된 참가자는 방을 읽거나 쓸 수 없고 정원에서도 빠지므로 기본 목록에서는 숨긴다.
+  const { active, revoked } = splitMembers(currentParticipants());
+  const members = active.filter((p) => state.memberFilter === "all" || participantRole(p) === state.memberFilter);
+  for (const p of members) box.appendChild(memberRowButton(p));
+  if (!members.length) box.appendChild(el("p", { className: "field-hint", text: "해당 역할의 참가자가 없습니다." }));
+  if (!revoked.length) return;
+  box.appendChild(
+    el(
+      "button",
+      {
+        type: "button",
+        className: "mini-action-btn",
+        onClick: () => {
+          state.showRevokedMembers = !state.showRevokedMembers;
+          renderDesktopMembersList(box);
         },
-        buildAvatar(p.name, meta.id, "", profileWithAvatar(p)),
-        el(
-          "div",
-          { className: "member-row-info" },
-          el(
-            "div",
-            { className: "member-row-title" },
-            el("span", { text: p.name }),
-            el("span", { className: st.chipClass, text: st.chipText }),
-          ),
-          el("span", {
-            className: "member-row-sub",
-            text: meta.label.replace(/\s+/g, "") === p.name.replace(/\s+/g, "")
-              ? participantRoleLabel(p)
-              : `${participantRoleLabel(p)} · ${meta.label}`,
-          }),
-          participantNotes(p),
-          isAssistant ? buildLiveScheduleNode(p, "inline", "member-schedule-line", "span") : null,
-        ),
+      },
+      state.showRevokedMembers ? `폐기된 참가자 ${revoked.length}명 숨기기` : `폐기된 참가자 ${revoked.length}명 보기`,
+    ),
+  );
+  if (!state.showRevokedMembers) return;
+  box.appendChild(el("p", {
+    className: "field-hint",
+    text: "폐기된 참가자는 방을 읽거나 쓸 수 없고 정원에서도 빠집니다. 다시 쓰려면 항목을 열어 새 열쇠를 발급하세요.",
+  }));
+  for (const p of revoked) box.appendChild(memberRowButton(p));
+}
+
+function memberRowButton(p) {
+  const meta = kindMeta(p);
+  const st = serverParticipantStatus(p);
+  const isAssistant = p.kind === "assistant" && !p.is_owner && !p.revoked;
+  return el(
+    "button",
+    {
+      type: "button",
+      className: "member-row",
+      onClick: (e) => triggerParticipantDetail(p, e.currentTarget),
+    },
+    buildAvatar(p.name, meta.id, "", profileWithAvatar(p)),
+    el(
+      "div",
+      { className: "member-row-info" },
+      el(
+        "div",
+        { className: "member-row-title" },
+        el("span", { text: p.name }),
+        el("span", { className: st.chipClass, text: st.chipText }),
       ),
-    );
-  }
+      el("span", {
+        className: "member-row-sub",
+        text: meta.label.replace(/\s+/g, "") === p.name.replace(/\s+/g, "")
+          ? participantRoleLabel(p)
+          : `${participantRoleLabel(p)} · ${meta.label}`,
+      }),
+      participantNotes(p),
+      isAssistant ? buildLiveScheduleNode(p, "inline", "member-schedule-line", "span") : null,
+    ),
+  );
 }
 
 function syncReplyBar() {
@@ -2389,7 +2415,7 @@ function buildComposer({ isGuest }) {
 /** 화면 8: 설정 패널 */
 function buildSpacePolicy(me, statusNote, postsUsage) {
   const rooms = el("input", { id: "space-room-limit", type: "number", className: "input", min: 1, max: 30, value: me?.room_limit ?? 5, required: true });
-  const people = el("input", { id: "space-participant-limit", type: "number", className: "input", min: 1, max: 50, value: me?.participant_limit ?? 8, required: true });
+  const people = el("input", { id: "space-participant-limit", type: "number", className: "input", min: 1, max: 50, value: me?.participant_limit ?? SPACE_LIMITS.participants, required: true });
   const maxPosts = me?.limits?.max_messages_per_day ?? SPACE_LIMITS.messages_per_day;
   const posts = el("input", { id: "space-daily-post-limit", type: "number", className: "input", min: 1, max: maxPosts,
     value: me?.daily_post_limit ?? SPACE_LIMITS.messages_per_day, disabled: !me?.limits?.max_messages_per_day, required: true });
